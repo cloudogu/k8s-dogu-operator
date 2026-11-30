@@ -27,7 +27,7 @@ const (
 	// ReasonUpgradeValidationSkipped is the reason for ConditionValid when the upgrade of a dogu with a dev chart is not validated.
 	ReasonUpgradeValidationSkipped = "UpgradeValidationSkipped"
 	// ReasonInvalidUpgradeDescriptor is the reason for ConditionValid when the upgrade descriptor cannot be parsed or is ambiguous.
-	ReasonInvalidUpgradeDescriptor = "InvalidUpgradeDescriptor"
+	ReasonInvalidUpgradeDescriptor = install.ReasonInvalidUpgradeDescriptor
 	// ReasonUpgradeDescriptorUnavailable is the reason for ConditionValid when the dogu registry does not provide the upgrade descriptor.
 	ReasonUpgradeDescriptorUnavailable = "UpgradeDescriptorUnavailable"
 	// ReasonUpgradeNotAllowedWhileStopped is the reason for ConditionValid when the upgrade of a stopped dogu is requested.

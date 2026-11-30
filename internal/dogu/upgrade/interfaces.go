@@ -14,3 +14,7 @@ type ChangeDetector interface {
 type DoguRegistryReader interface {
 	Get(ctx context.Context, doguIdentifier doguv3.Identifier) (*doguv3.Dogu, error)
 }
+
+type UpgradeDescriptorReader interface {
+	UpgradeDescriptor(ctx context.Context, dogu *v3beta1.Dogu) ([]byte, bool, error)
+}

@@ -10,6 +10,7 @@ import (
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/values"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/workloads"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -58,6 +59,10 @@ type WorkloadScaler interface {
 
 type UpgradePreparation interface {
 	PreparingUpgrade(ctx context.Context, dogu *v3beta1.Dogu) (bool, error)
+}
+
+type UpgradeScaleSelectors interface {
+	ScaleSelectors(ctx context.Context, dogu *v3beta1.Dogu) ([]labels.Selector, error)
 }
 
 type K8sClient interface {

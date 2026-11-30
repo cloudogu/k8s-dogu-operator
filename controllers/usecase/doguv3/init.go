@@ -58,6 +58,8 @@ func NewDoguV3UseCases(
 	upgradeDetector := doguupgrade.NewDetector(k8sClient)
 	suspendForUpgradeStep := install.NewSuspendForUpgradeStep(upgradeDetector, k8sClient, recorder)
 	suspendStep := install.NewSuspendHelmReleaseStep(k8sClient, resizePlanner, upgradeDetector, recorder)
+	scaleSelectorReader := doguupgrade.NewScaleSelectorReader(upgradeDetector, chartService)
+	scaleDownForUpgradeStep := install.NewScaleDownForUpgradeStep(upgradeDetector, scaleSelectorReader, workloads.NewDiscovery(k8sClient), workloads.NewScaler(k8sClient), recorder)
 	helmReleaseStep := install.NewEnsureHelmReleaseStep(k8sClient, operatorConfig, chartService, assembler, recorder)
 	helmReleaseStatusStep := install.NewHelmReleaseStatusStep(k8sClient, chartService, assembler, operatorConfig, releaseReader, recorder)
 	exportModeStep := install.NewExportModeStep(k8sClient, recorder)
@@ -84,7 +86,7 @@ func NewDoguV3UseCases(
 	upgradeValidator := doguupgrade.NewValidator(upgradeDetector, registryReader)
 	validateUpgradeStep := upgrade.NewValidateUpgradeStep(upgradeValidator, k8sClient, recorder, operatorConfig.DoguV3DevChartsEnabled)
 
-	installUseCase := NewDoguInstallOrChangeUseCase(finalizerStep, suspendForUpgradeStep, ociStep, waitStep, validateStep, suspendStep, requestVolumeResizeStep, helmReleaseStep, helmReleaseStatusStep, updatePendingStep, exportModeStep, volumeStatusStep, k8sClient, recorder)
+	installUseCase := NewDoguInstallOrChangeUseCase(finalizerStep, suspendForUpgradeStep, ociStep, waitStep, validateStep, suspendStep, scaleDownForUpgradeStep, requestVolumeResizeStep, helmReleaseStep, helmReleaseStatusStep, updatePendingStep, exportModeStep, volumeStatusStep, k8sClient, recorder)
 	migrationUseCase := NewDoguMigrationUseCase(finalizerStep, migrationPreconditionsStep, ociStep, waitStep, validateStep, migrationSecretStep, migrateDoguPVCStep, cleanupV2ResourcesStep, prepareMigrationJobsStep, migrationHelmReleaseStep, migrationJobStep, migrationCleanupStep, k8sClient, recorder)
 	upgradeUseCase := NewDoguUpgradeUseCase(exportModeStep, validateUpgradeStep, k8sClient, recorder)
 	deleteUseCase := NewDoguDeleteUseCase(unsuspendStep, deleteHelmReleaseStep, deleteOCIRepositoryStep, removeFinalizerStep, k8sClient, recorder)

@@ -262,6 +262,51 @@ func Test_Service_RuntimePatchTemplate(t *testing.T) {
 	})
 }
 
+func Test_Service_UpgradeDescriptor(t *testing.T) {
+	ctx := context.Background()
+	dogu := testDogu("ecosystem", "cas")
+
+	t.Run("returns the upgrade descriptor when present", func(t *testing.T) {
+		archive := testChartArchive(t, "cas",
+			&helmChart.File{Name: "runtime-patch-tpl.yaml", Data: []byte("patch: data")},
+			&helmChart.File{Name: "dogu-upgrade.yaml", Data: []byte("upgrades: []")},
+		)
+		s := NewService(staticLoader("d", archive), nil, chartutil.DefaultCapabilities, installResolver())
+
+		data, ok, err := s.UpgradeDescriptor(ctx, dogu)
+
+		require.NoError(t, err)
+		assert.True(t, ok)
+		assert.Equal(t, []byte("upgrades: []"), data)
+	})
+
+	t.Run("reports absent when the upgrade descriptor is not in the chart root", func(t *testing.T) {
+		archive := testChartArchive(t, "cas",
+			&helmChart.File{Name: "docs/dogu-upgrade.yaml", Data: []byte("not a root-level file")},
+		)
+		s := NewService(staticLoader("d", archive), nil, chartutil.DefaultCapabilities, installResolver())
+
+		data, ok, err := s.UpgradeDescriptor(ctx, dogu)
+
+		require.NoError(t, err)
+		assert.False(t, ok)
+		assert.Nil(t, data)
+	})
+
+	t.Run("propagates loader error", func(t *testing.T) {
+		loader := &MockChartProvider{
+			ArtifactDigestFunc: func(context.Context, *v3beta1.Dogu) (string, error) {
+				return "", errors.New("boom")
+			},
+		}
+		s := NewService(loader, nil, chartutil.DefaultCapabilities, installResolver())
+
+		_, _, err := s.UpgradeDescriptor(ctx, dogu)
+
+		require.Error(t, err)
+	})
+}
+
 func Test_Service_DoguMetaValues(t *testing.T) {
 	ctx := context.Background()
 	dogu := testDogu("ecosystem", "cas")

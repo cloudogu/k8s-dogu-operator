@@ -61,6 +61,7 @@ func TestNewDoguInstallOrChangeUseCase(t *testing.T) {
 	waitOCIStep := &install.WaitForOCIRepositoryReadyStep{}
 	validateChartStep := &install.ValidateChartStep{}
 	suspendStep := &install.SuspendHelmReleaseStep{}
+	scaleDownForUpgradeStep := &install.ScaleDownForUpgradeStep{}
 	requestVolumeResizeStep := &install.RequestVolumeResizeStep{}
 	helmReleaseStep := &install.EnsureHelmReleaseStep{}
 	helmReleaseStatusStep := &install.HelmReleaseStatusStep{}
@@ -75,6 +76,7 @@ func TestNewDoguInstallOrChangeUseCase(t *testing.T) {
 		waitOCIStep,
 		validateChartStep,
 		suspendStep,
+		scaleDownForUpgradeStep,
 		requestVolumeResizeStep,
 		helmReleaseStep,
 		helmReleaseStatusStep,
@@ -94,6 +96,7 @@ func TestNewDoguInstallOrChangeUseCase(t *testing.T) {
 		"*install.ValidateChartStep",
 		"*install.SuspendHelmReleaseStep",
 		"*install.StopWorkloadsStep",
+		"*install.ScaleDownForUpgradeStep",
 		"*install.RequestVolumeResizeStep",
 		"*install.EnsureHelmReleaseStep",
 		"*install.HelmReleaseStatusStep",

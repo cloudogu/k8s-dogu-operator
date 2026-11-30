@@ -55,6 +55,10 @@ func (c *lifecycleChart) RuntimePatchTemplate(context.Context, *v3beta1.Dogu) ([
 	return c.runtimePatchTemplate, c.runtimePatchTemplate != nil, nil
 }
 
+func (*lifecycleChart) UpgradeDescriptor(context.Context, *v3beta1.Dogu) ([]byte, bool, error) {
+	return nil, false, nil
+}
+
 func (*lifecycleChart) ValidateValues(context.Context, *v3beta1.Dogu, map[string]any) error {
 	return nil
 }
@@ -125,6 +129,7 @@ func newLifecycleFixture(t *testing.T) *lifecycleFixture {
 		install.NewWaitForOCIRepositoryReadyStep(f.k8s, recorder),
 		install.NewValidateChartStep(f.chart, assembler, resizeChecker, f.k8s),
 		install.NewSuspendHelmReleaseStep(f.k8s, resizePlanner, upgradeDetector, recorder),
+		install.NewScaleDownForUpgradeStep(upgradeDetector, doguupgrade.NewScaleSelectorReader(upgradeDetector, f.chart), workloads.NewDiscovery(f.k8s), workloads.NewScaler(f.k8s), recorder),
 		install.NewRequestVolumeResizeStep(resizePlanner, f.k8s, f.k8s, recorder),
 		install.NewEnsureHelmReleaseStep(f.k8s, operatorConfig, f.chart, assembler, recorder),
 		install.NewHelmReleaseStatusStep(f.k8s, f.chart, assembler, operatorConfig, fluxstate.NewHelmReleaseReader(f.k8s, helmClient), recorder),
