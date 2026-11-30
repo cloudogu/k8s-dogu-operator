@@ -42,6 +42,8 @@ github.com/cloudogu/k8s-auth-registration-lib v1.0.0 h1:rk7dBC/CouPcWKH+eO9QlpJE
 github.com/cloudogu/k8s-auth-registration-lib v1.0.0/go.mod h1:PltBfG8QfrZNcayG33azghsq3O0anl4oJH2mWnx2oo8=
 github.com/cloudogu/k8s-dogu-lib/v3 v3.2.3-0.20261126140029-8197f2a2902e h1:YGffwLY+4lSPrr65DEGNChN84aqXnItsuWot4uVHNok=
 github.com/cloudogu/k8s-dogu-lib/v3 v3.2.3-0.20261126140029-8197f2a2902e/go.mod h1:/vuPIVl9vaK7dNeOEIKSyvE2HJ3e9m91Ziy7lWcVrLc=
+github.com/cloudogu/k8s-dogu-lib/v3 v3.2.3-0.20261130133757-26bee1ac40df h1:Xa99XPLO3AZihkH5kUhaSaIpNJOnpPuRp7q04xcWQp4=
+github.com/cloudogu/k8s-dogu-lib/v3 v3.2.3-0.20261130133757-26bee1ac40df/go.mod h1:/vuPIVl9vaK7dNeOEIKSyvE2HJ3e9m91Ziy7lWcVrLc=
 github.com/cloudogu/k8s-exposition-lib v1.0.0 h1:WKL8oXt3N9CVH3WNuLUbbkmBAUjs1CcEvOoUnlnFtAo=
 github.com/cloudogu/k8s-exposition-lib v1.0.0/go.mod h1:psu5GdaD2wjUGVY9njtfmUjnxi4QX4Ks4txS8pGQhgY=
 github.com/cloudogu/k8s-host-change v0.8.1 h1:PlhYfqdk9bTiv5LnjIXK+d+1ubjM80Zp3gSKu77E5Dw=
