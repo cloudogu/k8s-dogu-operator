@@ -46,7 +46,10 @@ func NewDoguV3UseCases(
 
 	releaseReader := flux.NewHelmReleaseReader(k8sClient, clientSet)
 	chartService := charts.NewService(charts.NewChartProvider(k8sClient, charts.NewHTTPClient()), restConfig, capabilities, releaseReader)
-	assembler := values.NewAssembler(k8sClient)
+	// All steps assemble the values with the upgrade config, so the pending check compares the values EnsureHelmReleaseStep applies.
+	// The migration chains its job values on top of it, where the upgrade config is empty, as there is no v3 release yet.
+	upgradeDetector := doguupgrade.NewDetector(k8sClient)
+	assembler := doguupgrade.NewValuesAssembler(values.NewAssembler(k8sClient), upgradeDetector)
 	resizeChecker := pvc.NewResizeChecker(k8sClient)
 
 	finalizerStep := install.NewCreateFinalizerStep(k8sClient)
@@ -64,7 +67,6 @@ func NewDoguV3UseCases(
 	// leaves the Suspended condition to the later instance, so both do not overwrite each other on every reconcile.
 	upgradeSuspendStep := install.NewSuspendHelmReleaseStep(k8sClient, recorder, install.WithSuspendPredicates(upgradeSuspendPredicate), install.WithConditionOnSuspendOnly())
 	suspendStep := install.NewSuspendHelmReleaseStep(k8sClient, recorder, install.WithSuspendPredicates(pvc.NewResizeSuspendPredicate(resizePlanner)))
-	upgradeDetector := doguupgrade.NewDetector(k8sClient)
 	helmReleaseStep := install.NewEnsureHelmReleaseStep(k8sClient, operatorConfig, chartService, assembler, recorder)
 	helmReleaseStatusStep := install.NewHelmReleaseStatusStep(k8sClient, chartService, assembler, operatorConfig, releaseReader, recorder)
 	exportModeStep := install.NewExportModeStep(k8sClient, recorder)
