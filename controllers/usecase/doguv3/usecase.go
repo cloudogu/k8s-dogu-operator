@@ -62,6 +62,7 @@ func NewDoguDeleteUseCase(
 // but these are unordered.
 func NewDoguInstallOrChangeUseCase(
 	finalizerStep *install.CreateFinalizerStep,
+	suspendForUpgradeStep *install.SuspendForUpgradeStep,
 	ociStep *install.EnsureOCIRepositoryStep,
 	waitOCIStep *install.WaitForOCIRepositoryReadyStep,
 	validateChartStep *install.ValidateChartStep,
@@ -83,6 +84,7 @@ func NewDoguInstallOrChangeUseCase(
 			// finalizer is added after its read-only gate steps, but likewise before resource creation;
 			// v3 has no such gate steps, so "first" is the equivalent placement.)
 			finalizerStep,
+			suspendForUpgradeStep,
 			ociStep,
 			waitOCIStep,
 			validateChartStep,

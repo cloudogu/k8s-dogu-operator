@@ -49,36 +49,52 @@ func NewDetector(c client.Reader) *Detector {
 
 // Detect returns the version Change of the given dogu.
 func (d *Detector) Detect(ctx context.Context, dogu *v3beta1.Dogu) (Change, error) {
+	change, _, err := d.detect(ctx, dogu)
+	return change, err
+}
+
+// PreparingUpgrade reports whether the upgrade of the dogu is detected and its rollout has not started yet.
+func (d *Detector) PreparingUpgrade(ctx context.Context, dogu *v3beta1.Dogu) (bool, error) {
+	change, release, err := d.detect(ctx, dogu)
+	if err != nil {
+		return false, err
+	}
+
+	return change.Kind == Upgrade && (!change.RolloutStarted || release.Spec.Suspend), nil
+}
+
+// detect returns the version Change of the dogu and its HelmRelease, which is nil if it does not exist.
+func (d *Detector) detect(ctx context.Context, dogu *v3beta1.Dogu) (Change, *fluxhelm.HelmRelease, error) {
 	change := Change{Kind: NoChange, Target: dogu.Spec.Version}
 
 	release := &fluxhelm.HelmRelease{}
 	key := client.ObjectKey{Namespace: dogu.Namespace, Name: dogu.Spec.Name}
 	err := d.client.Get(ctx, key, release)
 	if apierrors.IsNotFound(err) {
-		return change, nil
+		return change, nil, nil
 	}
 
 	if err != nil {
-		return change, fmt.Errorf("failed to get HelmRelease %s: %w", key, err)
+		return change, nil, fmt.Errorf("failed to get HelmRelease %s: %w", key, err)
 	}
 
 	change.RolloutStarted = release.Labels[v3beta1.DoguLabelVersion] == change.Target
 
 	installed, deployed := flux.DeployedChartVersion(release)
 	if !deployed {
-		return change, nil
+		return change, release, nil
 	}
 
 	change.Installed = installed
 	if installed == change.Target {
-		return change, nil
+		return change, release, nil
 	}
 
 	installedVersion, installedErr := semver.NewVersion(installed)
 	targetVersion, targetErr := semver.NewVersion(change.Target)
 	if installedErr != nil || targetErr != nil {
 		change.Kind = InvalidVersion
-		return change, nil
+		return change, release, nil
 	}
 
 	switch targetVersion.Compare(installedVersion) {
@@ -88,5 +104,5 @@ func (d *Detector) Detect(ctx context.Context, dogu *v3beta1.Dogu) (Change, erro
 		change.Kind = Downgrade
 	}
 
-	return change, nil
+	return change, release, nil
 }

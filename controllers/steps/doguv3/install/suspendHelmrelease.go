@@ -15,7 +15,13 @@ import (
 )
 
 const (
+	// ReasonUpgradeInProgress is the reason for ConditionSuspended while the upgrade of a dogu is prepared.
+	ReasonUpgradeInProgress = "UpgradeInProgress"
+)
+
+const (
 	messageNotSuspended         = "HelmRelease reconciliation is enabled"
+	messageUpgradeInProgress    = "HelmRelease reconciliation is suspended while the upgrade is prepared"
 	messagePVCResizeInProgress  = "HelmRelease reconciliation is suspended while a PVC resize is in progress"
 	messageDoguStopped          = "HelmRelease reconciliation is suspended because the Dogu is stopped"
 	messageReconciliationPaused = "HelmRelease reconciliation is suspended because spec.pauseReconciliation is set"
@@ -23,16 +29,18 @@ const (
 
 // SuspendHelmReleaseStep ensures the HelmRelease is suspended under certain conditions.
 type SuspendHelmReleaseStep struct {
-	k8sClient     K8sClient
-	eventRecorder EventRecorder
-	resizePlanner ResizePlanner
+	k8sClient          K8sClient
+	eventRecorder      EventRecorder
+	resizePlanner      ResizePlanner
+	upgradePreparation UpgradePreparation
 }
 
-func NewSuspendHelmReleaseStep(k8sClient K8sClient, resizePlanner *VolumeResizePlanner, recorder EventRecorder) *SuspendHelmReleaseStep {
+func NewSuspendHelmReleaseStep(k8sClient K8sClient, resizePlanner *VolumeResizePlanner, upgradePreparation UpgradePreparation, recorder EventRecorder) *SuspendHelmReleaseStep {
 	return &SuspendHelmReleaseStep{
-		k8sClient:     k8sClient,
-		eventRecorder: recorder,
-		resizePlanner: resizePlanner,
+		k8sClient:          k8sClient,
+		eventRecorder:      recorder,
+		resizePlanner:      resizePlanner,
+		upgradePreparation: upgradePreparation,
 	}
 }
 
@@ -99,6 +107,18 @@ func (shr *SuspendHelmReleaseStep) expectedState(ctx context.Context, doguResour
 			suspendHelmRelease: true,
 			reason:             doguv3.ReasonDoguStopped,
 			message:            messageDoguStopped,
+		}, nil
+	}
+
+	preparingUpgrade, err := shr.upgradePreparation.PreparingUpgrade(ctx, doguResource)
+	if err != nil {
+		return desiredState{}, fmt.Errorf("failed to check whether an upgrade is prepared: %w", err)
+	}
+	if preparingUpgrade {
+		return desiredState{
+			suspendHelmRelease: true,
+			reason:             ReasonUpgradeInProgress,
+			message:            messageUpgradeInProgress,
 		}, nil
 	}
 

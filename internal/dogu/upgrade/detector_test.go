@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 const testNamespace = "ecosystem"
@@ -34,12 +35,17 @@ func snapshot(revision int, chartVersion, status string) *fluxhelm.Snapshot {
 	return &fluxhelm.Snapshot{Version: revision, ChartVersion: chartVersion, Status: status}
 }
 
-func detect(t *testing.T, dogu *v3beta1.Dogu, objects ...client.Object) (Change, error) {
+// detector returns a Detector whose client reads the given objects.
+func detector(t *testing.T, objects ...client.Object) *Detector {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	require.NoError(t, fluxhelm.AddToScheme(scheme))
-	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build()
-	return NewDetector(cl).Detect(context.Background(), dogu)
+	return NewDetector(fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build())
+}
+
+func detect(t *testing.T, dogu *v3beta1.Dogu, objects ...client.Object) (Change, error) {
+	t.Helper()
+	return detector(t, objects...).Detect(context.Background(), dogu)
 }
 
 func TestDetector_Detect(t *testing.T) {
@@ -146,4 +152,55 @@ func TestDetector_Detect(t *testing.T) {
 			assert.Equal(t, tt.wantRolloutStarted, change.RolloutStarted)
 		})
 	}
+}
+
+func TestDetector_PreparingUpgrade(t *testing.T) {
+	tests := []struct {
+		name          string
+		target        string
+		deployed      string
+		label         string
+		suspend       bool
+		wantPreparing bool
+	}{
+		{name: "unchanged version is not prepared", target: "2.0.0", deployed: "2.0.0", label: "2.0.0", wantPreparing: false},
+		{name: "downgrade is not prepared", target: "1.5.0", deployed: "2.0.0", label: "2.0.0", wantPreparing: false},
+		{name: "invalid version is not prepared", target: "two", deployed: "1.5.0", label: "1.5.0", wantPreparing: false},
+		{name: "upgrade without started rollout is prepared", target: "2.0.0", deployed: "1.5.0", label: "1.5.0", wantPreparing: true},
+		{name: "upgrade without started rollout of a suspended release is prepared", target: "2.0.0", deployed: "1.5.0", label: "1.5.0", suspend: true, wantPreparing: true},
+		{name: "upgrade with started rollout of a suspended release is prepared", target: "2.0.0", deployed: "1.5.0", label: "2.0.0", suspend: true, wantPreparing: true},
+		{name: "upgrade with started rollout of a resumed release is not prepared", target: "2.0.0", deployed: "1.5.0", label: "2.0.0", wantPreparing: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			release := helmRelease(snapshot(1, tt.deployed, "deployed"))
+			release.Labels = map[string]string{v3beta1.DoguLabelVersion: tt.label}
+			release.Spec.Suspend = tt.suspend
+
+			preparing, err := detector(t, release).PreparingUpgrade(context.Background(), testDogu(tt.target))
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantPreparing, preparing)
+		})
+	}
+
+	t.Run("dogu without HelmRelease is not prepared", func(t *testing.T) {
+		preparing, err := detector(t).PreparingUpgrade(context.Background(), testDogu("2.0.0"))
+
+		require.NoError(t, err)
+		assert.False(t, preparing)
+	})
+
+	t.Run("failing HelmRelease read is returned", func(t *testing.T) {
+		failingClient := fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
+			Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+				return assert.AnError
+			},
+		}).Build()
+
+		_, err := NewDetector(failingClient).PreparingUpgrade(context.Background(), testDogu("2.0.0"))
+
+		assert.ErrorIs(t, err, assert.AnError)
+	})
 }

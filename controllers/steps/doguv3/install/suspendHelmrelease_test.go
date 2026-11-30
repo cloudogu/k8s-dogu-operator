@@ -110,6 +110,32 @@ func TestSuspendHelmReleaseStep_Run(t *testing.T) {
 			wantSuspended:   true,
 			wantCondition:   doguv3.ReasonPVCResizeInProgress,
 		},
+		{
+			name:             "suspend while an upgrade is prepared",
+			existingRelease:  true,
+			preparingUpgrade: true,
+			wantResult:       stepsv3.Continue(),
+			wantSuspended:    true,
+			wantCondition:    ReasonUpgradeInProgress,
+		},
+		{
+			name:             "stay suspended while an upgrade is prepared",
+			existingRelease:  true,
+			alreadySuspended: true,
+			preparingUpgrade: true,
+			wantResult:       stepsv3.Continue(),
+			wantSuspended:    true,
+			wantCondition:    ReasonUpgradeInProgress,
+		},
+		{
+			name:             "suspend for stopped Dogu while an upgrade is prepared",
+			existingRelease:  true,
+			doguStopped:      true,
+			preparingUpgrade: true,
+			wantResult:       stepsv3.Continue(),
+			wantSuspended:    true,
+			wantCondition:    doguv3.ReasonDoguStopped,
+		},
 	}
 
 	for _, test := range tests {
@@ -127,6 +153,7 @@ type suspendHelmReleaseRunCase struct {
 	doguStopped      bool
 	resizeInProgress bool
 	resizeRelevant   bool
+	preparingUpgrade bool
 	checkResult      pvc.CheckResult
 	wantResult       stepsv3.StepResult
 	wantSuspended    bool
@@ -143,7 +170,9 @@ func runSuspendHelmReleaseCase(t *testing.T, test suspendHelmReleaseRunCase) {
 	chartService := newSuspendRunChartService(t, dogu, test)
 	assembler := values3.NewAssembler(k8sClient) // easier to use this here, that to mock the result
 	checker := newSuspendRunResizeChecker(t, test)
-	step := NewSuspendHelmReleaseStep(k8sClient, NewVolumeResizePlanner(chartService, assembler, checker, k8sClient, true), nil)
+	upgradePreparation := NewMockUpgradePreparation(t)
+	upgradePreparation.EXPECT().PreparingUpgrade(mock.Anything, dogu).Return(test.preparingUpgrade, nil).Maybe()
+	step := NewSuspendHelmReleaseStep(k8sClient, NewVolumeResizePlanner(chartService, assembler, checker, k8sClient, true), upgradePreparation, nil)
 
 	result := step.Run(t.Context(), dogu)
 
@@ -164,8 +193,8 @@ func newSuspendRunTestClient(t *testing.T, dogu *doguv3.Dogu, existingRelease, a
 
 func newSuspendRunChartService(t *testing.T, dogu *doguv3.Dogu, test suspendHelmReleaseRunCase) *mockChartService {
 	chartService := newMockChartService(t)
-	// without a release of if the dogu is stopped or paused, we need not call the chart service
-	if !test.existingRelease || test.doguStopped || test.doguPaused {
+	// without a release, if the dogu is stopped or paused, or while an upgrade is prepared, we need not call the chart service
+	if !test.existingRelease || test.doguStopped || test.doguPaused || test.preparingUpgrade {
 		return chartService
 	}
 	chartService.EXPECT().DoguMetaValues(mock.Anything, dogu).Return(nil, false, nil)
@@ -210,6 +239,18 @@ func assertSuspendRunResult(t *testing.T, k8sClient client.Client, dogu *doguv3.
 }
 
 func TestSuspendHelmReleaseStep_RunErrors(t *testing.T) {
+	t.Run("requeue when the upgrade preparation cannot be checked", func(t *testing.T) {
+		dogu := newSuspendTestDogu()
+		k8sClient := newSuspendTestClient(t, &flux.HelmRelease{Name: dogu.Spec.Name, Namespace: dogu.Namespace})
+		upgradePreparation := NewMockUpgradePreparation(t)
+		upgradePreparation.EXPECT().PreparingUpgrade(mock.Anything, dogu).Return(false, assert.AnError)
+
+		result := NewSuspendHelmReleaseStep(k8sClient, nil, upgradePreparation, nil).Run(t.Context(), dogu)
+
+		require.ErrorIs(t, result.Err, assert.AnError)
+		assert.Equal(t, doguv3.ReasonInstalling, result.ReadyReason)
+	})
+
 	t.Run("requeue when reading HelmRelease fails", func(t *testing.T) {
 		dogu := newSuspendTestDogu()
 		k8sClient := fake.NewClientBuilder().
@@ -222,7 +263,7 @@ func TestSuspendHelmReleaseStep_RunErrors(t *testing.T) {
 			}).
 			Build()
 
-		step := NewSuspendHelmReleaseStep(k8sClient, nil, nil)
+		step := NewSuspendHelmReleaseStep(k8sClient, nil, nil, nil)
 		result := step.Run(t.Context(), dogu)
 
 		require.Error(t, result.Err)
@@ -238,7 +279,7 @@ func TestSuspendHelmReleaseStep_RunErrors(t *testing.T) {
 		chartService := newMockChartService(t)
 		chartService.EXPECT().DoguMetaValues(mock.Anything, dogu).Return(nil, false, errors.New("metadata failed"))
 
-		result := NewSuspendHelmReleaseStep(k8sClient, NewVolumeResizePlanner(chartService, nil, NewMockResizeChecker(t), k8sClient, true), nil).Run(t.Context(), dogu)
+		result := NewSuspendHelmReleaseStep(k8sClient, NewVolumeResizePlanner(chartService, nil, NewMockResizeChecker(t), k8sClient, true), noUpgradePreparation(t), nil).Run(t.Context(), dogu)
 
 		require.Error(t, result.Err)
 		assert.Equal(t, doguv3.ReasonInstalling, result.ReadyReason)
@@ -258,7 +299,7 @@ func TestSuspendHelmReleaseStep_RunErrors(t *testing.T) {
 		checker := NewMockResizeChecker(t)
 		checker.EXPECT().Check(mock.Anything, mock.Anything, mock.Anything).Return(pvc.CheckResult{}, fmt.Errorf("resize check failed"))
 
-		result := NewSuspendHelmReleaseStep(k8sClient, NewVolumeResizePlanner(chartService, assembler, checker, k8sClient, true), nil).Run(t.Context(), dogu)
+		result := NewSuspendHelmReleaseStep(k8sClient, NewVolumeResizePlanner(chartService, assembler, checker, k8sClient, true), noUpgradePreparation(t), nil).Run(t.Context(), dogu)
 
 		require.Error(t, result.Err)
 		assert.Equal(t, doguv3.ReasonInstalling, result.ReadyReason)
@@ -268,7 +309,7 @@ func TestSuspendHelmReleaseStep_RunErrors(t *testing.T) {
 func TestSuspendHelmReleaseStep_existingHelmRelease(t *testing.T) {
 	t.Run("returns nil when HelmRelease is not found", func(t *testing.T) {
 		dogu := newSuspendTestDogu()
-		step := NewSuspendHelmReleaseStep(newSuspendTestClient(t), nil, nil)
+		step := NewSuspendHelmReleaseStep(newSuspendTestClient(t), nil, nil, nil)
 
 		release, err := step.existingHelmRelease(t.Context(), dogu)
 
@@ -279,7 +320,7 @@ func TestSuspendHelmReleaseStep_existingHelmRelease(t *testing.T) {
 	t.Run("returns the existing HelmRelease", func(t *testing.T) {
 		dogu := newSuspendTestDogu()
 		expected := &flux.HelmRelease{Name: dogu.Spec.Name, Namespace: dogu.Namespace}
-		step := NewSuspendHelmReleaseStep(newSuspendTestClient(t, expected), nil, nil)
+		step := NewSuspendHelmReleaseStep(newSuspendTestClient(t, expected), nil, nil, nil)
 
 		release, err := step.existingHelmRelease(t.Context(), dogu)
 
@@ -297,7 +338,7 @@ func TestSuspendHelmReleaseStep_existingHelmRelease(t *testing.T) {
 				},
 			}).
 			Build()
-		step := NewSuspendHelmReleaseStep(clientWithError, nil, nil)
+		step := NewSuspendHelmReleaseStep(clientWithError, nil, nil, nil)
 
 		release, err := step.existingHelmRelease(t.Context(), dogu)
 
@@ -324,7 +365,7 @@ func TestSuspendHelmReleaseStep_ChangeSuspendValueOfHelmRelease(t *testing.T) {
 					Spec: flux.HelmReleaseSpec{Suspend: test.initial},
 				}
 				k8sClient := newSuspendTestClient(t, release)
-				step := NewSuspendHelmReleaseStep(k8sClient, nil, nil)
+				step := NewSuspendHelmReleaseStep(k8sClient, nil, nil, nil)
 
 				err := step.setSuspendValueOfHelmRelease(t.Context(), release, test.desired)
 
@@ -351,7 +392,7 @@ func TestSuspendHelmReleaseStep_ChangeSuspendValueOfHelmRelease(t *testing.T) {
 				},
 			}).
 			Build()
-		step := NewSuspendHelmReleaseStep(clientWithError, nil, nil)
+		step := NewSuspendHelmReleaseStep(clientWithError, nil, nil, nil)
 
 		err := step.setSuspendValueOfHelmRelease(t.Context(), &flux.HelmRelease{
 			Name: dogu.Spec.Name, Namespace: dogu.Namespace,
@@ -410,7 +451,7 @@ func TestSuspendHelmReleaseStep_expectedState(t *testing.T) {
 			if !test.noCheckExpected {
 				checker.EXPECT().Check(mock.Anything, dogu.Namespace, mock.Anything).Return(test.checkResult, test.checkError)
 			}
-			step := NewSuspendHelmReleaseStep(nil, NewVolumeResizePlanner(chartService, assembler, checker, nil, true), nil)
+			step := NewSuspendHelmReleaseStep(nil, NewVolumeResizePlanner(chartService, assembler, checker, nil, true), noUpgradePreparation(t), nil)
 
 			targetState, err := step.expectedState(t.Context(), dogu)
 
@@ -450,7 +491,7 @@ func TestSuspendHelmReleaseStep_setSuspendedConditionOnDoguCR(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			dogu := newSuspendTestDogu()
 			k8sClient := newSuspendTestClient(t, dogu)
-			step := NewSuspendHelmReleaseStep(k8sClient, nil, nil)
+			step := NewSuspendHelmReleaseStep(k8sClient, nil, nil, nil)
 			targetState := desiredState{
 				suspendHelmRelease: test.status == metav1.ConditionTrue,
 				reason:             test.reason,
@@ -476,7 +517,7 @@ func TestSuspendHelmReleaseStep_setSuspendedConditionOnDoguCR(t *testing.T) {
 				},
 			}).
 			Build()
-		step := NewSuspendHelmReleaseStep(k8sClient, nil, nil)
+		step := NewSuspendHelmReleaseStep(k8sClient, nil, nil, nil)
 
 		err := step.setSuspendedConditionOnDoguCR(t.Context(), dogu, desiredState{suspendHelmRelease: true, reason: doguv3.ReasonDoguStopped, message: messageDoguStopped})
 
@@ -528,6 +569,8 @@ func assertSuspendTestCondition(t *testing.T, k8sClient client.Client, dogu *dog
 		message = messageReconciliationPaused
 	case doguv3.ReasonPVCResizeInProgress:
 		message = messagePVCResizeInProgress
+	case ReasonUpgradeInProgress:
+		message = messageUpgradeInProgress
 	case doguv3.ReasonNotSuspended:
 		status = metav1.ConditionFalse
 		message = messageNotSuspended
@@ -545,4 +588,12 @@ func assertSuspendTestConditionWithStatus(t *testing.T, k8sClient client.Client,
 	assert.Equal(t, reason, condition.Reason)
 	assert.Equal(t, message, condition.Message)
 	assert.Equal(t, dogu.Generation, condition.ObservedGeneration)
+}
+
+// noUpgradePreparation returns an UpgradePreparation for a dogu without prepared upgrade.
+func noUpgradePreparation(t *testing.T) *MockUpgradePreparation {
+	t.Helper()
+	upgradePreparation := NewMockUpgradePreparation(t)
+	upgradePreparation.EXPECT().PreparingUpgrade(mock.Anything, mock.Anything).Return(false, nil).Maybe()
+	return upgradePreparation
 }

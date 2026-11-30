@@ -56,6 +56,10 @@ type WorkloadScaler interface {
 	ScaleDown(ctx context.Context, releaseKey client.ObjectKey, workloads workloads.Workloads) (workloads.ScaleState, error)
 }
 
+type UpgradePreparation interface {
+	PreparingUpgrade(ctx context.Context, dogu *v3beta1.Dogu) (bool, error)
+}
+
 type K8sClient interface {
 	client.Client
 }

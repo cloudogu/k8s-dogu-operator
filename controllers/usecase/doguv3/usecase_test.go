@@ -56,6 +56,7 @@ func TestNewDoguInstallOrChangeUseCase(t *testing.T) {
 	clientMock := NewMockK8sClient(t)
 	recorderMock := NewMockEventRecorder(t)
 	finalizerStep := &install.CreateFinalizerStep{}
+	suspendForUpgradeStep := &install.SuspendForUpgradeStep{}
 	ensureOCIStep := &install.EnsureOCIRepositoryStep{}
 	waitOCIStep := &install.WaitForOCIRepositoryReadyStep{}
 	validateChartStep := &install.ValidateChartStep{}
@@ -69,6 +70,7 @@ func TestNewDoguInstallOrChangeUseCase(t *testing.T) {
 
 	got := NewDoguInstallOrChangeUseCase(
 		finalizerStep,
+		suspendForUpgradeStep,
 		ensureOCIStep,
 		waitOCIStep,
 		validateChartStep,
@@ -86,6 +88,7 @@ func TestNewDoguInstallOrChangeUseCase(t *testing.T) {
 	wantTypes := []string{
 		"*install.ExportModeStep",
 		"*install.CreateFinalizerStep",
+		"*install.SuspendForUpgradeStep",
 		"*install.EnsureOCIRepositoryStep",
 		"*install.WaitForOCIRepositoryReadyStep",
 		"*install.ValidateChartStep",

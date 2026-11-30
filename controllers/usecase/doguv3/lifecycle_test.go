@@ -10,6 +10,7 @@ import (
 	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/config"
 	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3/install"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/pvc"
+	doguupgrade "github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/upgrade"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/values"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/workloads"
 	fluxstate "github.com/cloudogu/k8s-dogu-operator/v3/internal/flux"
@@ -116,12 +117,14 @@ func newLifecycleFixture(t *testing.T) *lifecycleFixture {
 	operatorConfig := &config.OperatorConfig{}
 	resizeChecker := pvc.NewResizeChecker(f.k8s)
 	resizePlanner := install.NewVolumeResizePlanner(f.chart, assembler, resizeChecker, f.k8s, operatorConfig.OfflineVolumeExpansion)
+	upgradeDetector := doguupgrade.NewDetector(f.k8s)
 	f.useCase = NewDoguInstallOrChangeUseCase(
 		install.NewCreateFinalizerStep(f.k8s),
+		install.NewSuspendForUpgradeStep(upgradeDetector, f.k8s, recorder),
 		install.NewEnsureOCIRepositoryStep(f.k8s, lifecycleRegistry{}, recorder, operatorConfig.DoguV3DevChartsEnabled),
 		install.NewWaitForOCIRepositoryReadyStep(f.k8s, recorder),
 		install.NewValidateChartStep(f.chart, assembler, resizeChecker, f.k8s),
-		install.NewSuspendHelmReleaseStep(f.k8s, resizePlanner, recorder),
+		install.NewSuspendHelmReleaseStep(f.k8s, resizePlanner, upgradeDetector, recorder),
 		install.NewRequestVolumeResizeStep(resizePlanner, f.k8s, f.k8s, recorder),
 		install.NewEnsureHelmReleaseStep(f.k8s, operatorConfig, f.chart, assembler, recorder),
 		install.NewHelmReleaseStatusStep(f.k8s, f.chart, assembler, operatorConfig, fluxstate.NewHelmReleaseReader(f.k8s, helmClient), recorder),
