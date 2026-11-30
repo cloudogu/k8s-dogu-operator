@@ -164,7 +164,8 @@ func TestValidateChartStep_Run(t *testing.T) {
 				as := newMockValueAssembler(t)
 				return cs, as, newValidationFakeClient(doguResource), doguResource
 			},
-			want: doguv3.RequeueWithError(fmt.Errorf("failed to get dogu meta values for dogu %s/%s: %w", testDoguResource.Namespace, testDoguResource.Name, assert.AnError), v3beta1.ReasonInstalling),
+			want: doguv3.RequeueWithError(fmt.Errorf("failed to assemble values for dogu %s/%s: %w", testDoguResource.Namespace, testDoguResource.Name,
+				fmt.Errorf("failed to retrieve dogu metadata values: %w", assert.AnError)), v3beta1.ReasonInstalling),
 			assertFn: func(t *testing.T, doguResource *v3beta1.Dogu) {
 				assert.Nil(t, apimeta.FindStatusCondition(doguResource.Status.Conditions, v3beta1.ConditionValid))
 			},
@@ -180,7 +181,8 @@ func TestValidateChartStep_Run(t *testing.T) {
 				as.EXPECT().Assemble(mock.Anything, doguResource, []byte(validationValuesMetaContent), []byte(nil)).Return(nil, assert.AnError)
 				return cs, as, newValidationFakeClient(doguResource), doguResource
 			},
-			want: doguv3.RequeueWithError(fmt.Errorf("failed to assemble values for dogu %s/%s: %w", testDoguResource.Namespace, testDoguResource.Name, assert.AnError), v3beta1.ReasonInstalling),
+			want: doguv3.RequeueWithError(fmt.Errorf("failed to assemble values for dogu %s/%s: %w", testDoguResource.Namespace, testDoguResource.Name,
+				fmt.Errorf("failed to assemble dogu values: %w", assert.AnError)), v3beta1.ReasonInstalling),
 			assertFn: func(t *testing.T, doguResource *v3beta1.Dogu) {
 				assert.Nil(t, apimeta.FindStatusCondition(doguResource.Status.Conditions, v3beta1.ConditionValid))
 			},

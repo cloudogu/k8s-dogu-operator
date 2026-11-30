@@ -1,7 +1,6 @@
 package install
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,7 +8,6 @@ import (
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
 	stepsv3 "github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/pvc"
-	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/values"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/logging"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -51,24 +49,7 @@ func (vcs *ValidateChartStep) Run(ctx context.Context, doguResource *v3beta1.Dog
 		return stepsv3.Continue()
 	}
 
-	valuesMeta, _, err := vcs.chartService.DoguMetaValues(ctx, doguResource)
-	if err != nil {
-		return stepsv3.RequeueWithError(fmt.Errorf("failed to get dogu meta values for dogu %s/%s: %w", doguResource.Namespace, doguResource.Name, err), v3beta1.ReasonInstalling)
-	}
-
-	runtimePatchTemplate, found, err := vcs.chartService.RuntimePatchTemplate(ctx, doguResource)
-	if err != nil {
-		return stepsv3.RequeueWithError(fmt.Errorf("failed to retrieve runtime patch template for dogu %s/%s: %w", doguResource.Namespace, doguResource.Name, err), v3beta1.ReasonInstalling)
-	}
-
-	isEmpty := len(bytes.TrimSpace(runtimePatchTemplate)) == 0
-	emptyPatchFileExists := found && isEmpty
-	if emptyPatchFileExists {
-		err := fmt.Errorf("%s must not be empty for dogu %s/%s", values.RuntimePatchTemplateFileName, doguResource.Namespace, doguResource.Name)
-		return stepsv3.RequeueWithError(err, v3beta1.ReasonInstalling)
-	}
-
-	assembledValues, err := vcs.assembler.Assemble(ctx, doguResource, valuesMeta, runtimePatchTemplate)
+	assembledValues, err := assembleValues(ctx, doguResource, vcs.chartService, vcs.assembler)
 	if err != nil {
 		return stepsv3.RequeueWithError(fmt.Errorf("failed to assemble values for dogu %s/%s: %w", doguResource.Namespace, doguResource.Name, err), v3beta1.ReasonInstalling)
 	}
