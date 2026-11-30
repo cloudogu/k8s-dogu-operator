@@ -44,16 +44,17 @@ Once the cause is fixed, the operator continues the operation automatically.
 
 ### Further conditions
 
-| Condition                 | `True` means                                             | Reasons for `False` or details                                                   |
-|---------------------------|----------------------------------------------------------|----------------------------------------------------------------------------------|
-| `Healthy`                 | All pods of the dogu are ready.                          | `WorkloadsNotReady`, `Stopped`                                                   |
-| `ChartAvailable`          | The chart of the dogu has been pulled.                   | `DownloadFailed`, `Unauthorized`, `ChartNotFound`                                |
-| `Valid`                   | The configuration is valid.                              | `SchemaInvalid`, `RenderFailed`, `VolumeShrink`, `StorageClassImmutable`         |
-| `SchemaValidationSkipped` | `spec.skipSchemaValidation` is set.                      | `SchemaValidationEnabled`                                                        |
-| `Stopped`                 | The dogu is fully stopped.                               | `PartiallyStopped` (stopping in progress), `NotStopped`                          |
-| `Suspended`               | Changes are not rolled out.                              | Reasons for `True`: `DoguStopped`, `ReconciliationPaused`, `PVCResizeInProgress` |
-| `UpdatePending`           | There are changes that take effect after start or pause. | Reasons: `Stopped`, `ReconciliationPaused`                                       |
-| `ExportModeActive`        | –                                                        | Not implemented for v3 dogus yet (`NotImplemented`)                              |
+| Condition                 | `True` means                                                                  | Reasons for `False` or details                                                                                       |
+|---------------------------|-------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------|
+| `Healthy`                 | All pods of the dogu are ready.                                               | `WorkloadsNotReady`, `Stopped`                                                                                       |
+| `ChartAvailable`          | The chart of the dogu has been pulled.                                        | `DownloadFailed`, `Unauthorized`, `ChartNotFound`                                                                    |
+| `Valid`                   | The configuration is valid.                                                   | `SchemaInvalid`, `RenderFailed`, `VolumeShrink`, `StorageClassImmutable`                                             |
+| `UpgradeValid`            | The requested version change is allowed or there is none (`NoVersionChange`). | `DowngradeNotAllowed`, `InvalidVersion`, `NoUpgradePath`, `InvalidUpgradeDescriptor`, `UpgradeDescriptorUnavailable` |
+| `SchemaValidationSkipped` | `spec.skipSchemaValidation` is set.                                           | `SchemaValidationEnabled`                                                                                            |
+| `Stopped`                 | The dogu is fully stopped.                                                    | `PartiallyStopped` (stopping in progress), `NotStopped`                                                              |
+| `Suspended`               | Changes are not rolled out.                                                   | Reasons for `True`: `DoguStopped`, `ReconciliationPaused`, `PVCResizeInProgress`, `UpgradeInProgress`                |
+| `UpdatePending`           | There are changes that take effect after start or pause.                      | Reasons: `Stopped`, `ReconciliationPaused`                                                                           |
+| `ExportModeActive`        | –                                                                             | Not implemented for v3 dogus yet (`NotImplemented`)                                                                  |
 
 `Healthy` is checked independently of `Ready`.
 A dogu can therefore be `Ready=True` and `Healthy=False` at the same time, e.g. when it is stopped or a pod crashes.

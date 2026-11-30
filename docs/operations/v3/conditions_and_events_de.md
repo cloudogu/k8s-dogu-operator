@@ -44,16 +44,17 @@ Nach Korrektur der Ursache setzt der Operator den Vorgang automatisch fort.
 
 ### Weitere Conditions
 
-| Condition                 | `True` bedeutet                                            | Reasons bei `False` bzw. Details                                                 |
-|---------------------------|------------------------------------------------------------|----------------------------------------------------------------------------------|
-| `Healthy`                 | Alle Pods des Dogus sind bereit.                           | `WorkloadsNotReady`, `Stopped`                                                   |
-| `ChartAvailable`          | Das Chart des Dogus wurde geladen.                         | `DownloadFailed`, `Unauthorized`, `ChartNotFound`                                |
-| `Valid`                   | Die Konfiguration ist gültig.                              | `SchemaInvalid`, `RenderFailed`, `VolumeShrink`, `StorageClassImmutable`         |
-| `SchemaValidationSkipped` | `spec.skipSchemaValidation` ist gesetzt.                   | `SchemaValidationEnabled`                                                        |
-| `Stopped`                 | Das Dogu ist vollständig gestoppt.                         | `PartiallyStopped` (Stoppen läuft), `NotStopped`                                 |
-| `Suspended`               | Änderungen werden nicht ausgerollt.                        | Reasons bei `True`: `DoguStopped`, `ReconciliationPaused`, `PVCResizeInProgress` |
-| `UpdatePending`           | Es gibt Änderungen, die erst nach Start bzw. Pause wirken. | Reasons: `Stopped`, `ReconciliationPaused`                                       |
-| `ExportModeActive`        | –                                                          | Für v3-Dogus noch nicht umgesetzt (`NotImplemented`)                             |
+| Condition                 | `True` bedeutet                                                                       | Reasons bei `False` bzw. Details                                                                                     |
+|---------------------------|---------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------|
+| `Healthy`                 | Alle Pods des Dogus sind bereit.                                                      | `WorkloadsNotReady`, `Stopped`                                                                                       |
+| `ChartAvailable`          | Das Chart des Dogus wurde geladen.                                                    | `DownloadFailed`, `Unauthorized`, `ChartNotFound`                                                                    |
+| `Valid`                   | Die Konfiguration ist gültig.                                                         | `SchemaInvalid`, `RenderFailed`, `VolumeShrink`, `StorageClassImmutable`                                             |
+| `UpgradeValid`            | Der angeforderte Versionswechsel ist erlaubt oder es gibt keinen (`NoVersionChange`). | `DowngradeNotAllowed`, `InvalidVersion`, `NoUpgradePath`, `InvalidUpgradeDescriptor`, `UpgradeDescriptorUnavailable` |
+| `SchemaValidationSkipped` | `spec.skipSchemaValidation` ist gesetzt.                                              | `SchemaValidationEnabled`                                                                                            |
+| `Stopped`                 | Das Dogu ist vollständig gestoppt.                                                    | `PartiallyStopped` (Stoppen läuft), `NotStopped`                                                                     |
+| `Suspended`               | Änderungen werden nicht ausgerollt.                                                   | Reasons bei `True`: `DoguStopped`, `ReconciliationPaused`, `PVCResizeInProgress`, `UpgradeInProgress`                |
+| `UpdatePending`           | Es gibt Änderungen, die erst nach Start bzw. Pause wirken.                            | Reasons: `Stopped`, `ReconciliationPaused`                                                                           |
+| `ExportModeActive`        | –                                                                                     | Für v3-Dogus noch nicht umgesetzt (`NotImplemented`)                                                                 |
 
 `Healthy` wird unabhängig von `Ready` geprüft.
 Ein Dogu kann also `Ready=True` und gleichzeitig `Healthy=False` sein, z. B. wenn es gestoppt ist oder ein Pod abstürzt.
