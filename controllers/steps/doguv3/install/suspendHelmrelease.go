@@ -42,7 +42,7 @@ func WithSuspendPredicates(predicates ...suspendPredicate) SuspendHelmReleaseOpt
 }
 
 // WithConditionOnSuspendOnly lets the step write the Suspended condition only when it suspends the HelmRelease.
-// Without a reason to suspend, it leaves the condition to a later instance of the step that knows all reasons,
+// Without a reason to suspend, it leaves the condition to a later instance of the step,
 // so two instances in one use-case do not overwrite each other's condition on every reconcile.
 func WithConditionOnSuspendOnly() SuspendHelmReleaseOption {
 	return func(step *SuspendHelmReleaseStep) {
