@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - [#415] Post-renderer to keep SAREs for v3 dogus if `protectSARE` is set to true
 
+
+## [v3.39.2] - 2026-11-27
 ### Fixed
 - [#412] Migrate v2 dogus without a volume to v3
 
