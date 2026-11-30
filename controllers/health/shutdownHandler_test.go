@@ -2,6 +2,7 @@ package health
 
 import (
 	"context"
+	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/upgrade"
 	"testing"
 
 	v2 "github.com/cloudogu/k8s-dogu-lib/v3/api/v2"
@@ -101,6 +102,7 @@ func assertV3Unknown(t *testing.T, c client.Client, name string) {
 		v3beta1.ConditionUpdatePending,
 		v3beta1.ConditionSchemaValidationSkipped,
 		v3beta1.ConditionExportModeActive,
+		upgrade.ConditionUpgradeValid,
 	} {
 		expectedConditions = append(expectedConditions, metav1.Condition{
 			Type: conditionType, Status: metav1.ConditionUnknown, ObservedGeneration: 3,

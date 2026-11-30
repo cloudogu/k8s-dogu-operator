@@ -58,6 +58,26 @@ func TestDetector_Detect(t *testing.T) {
 		assert.Equal(t, Change{Kind: Upgrade, Installed: "1.5.0", Target: "2.0.0"}, change)
 	})
 
+	t.Run("upgrade is requested once the HelmRelease carries the target version", func(t *testing.T) {
+		release := helmRelease(snapshot(1, "1.5.0", "deployed"))
+		release.Labels = map[string]string{v3beta1.DoguLabelVersion: "2.0.0"}
+
+		change, err := detect(t, testDogu("2.0.0"), release)
+
+		require.NoError(t, err)
+		assert.Equal(t, Change{Kind: Upgrade, Installed: "1.5.0", Target: "2.0.0", Requested: true}, change)
+	})
+
+	t.Run("upgrade is not requested while the HelmRelease carries the installed version", func(t *testing.T) {
+		release := helmRelease(snapshot(1, "1.5.0", "deployed"))
+		release.Labels = map[string]string{v3beta1.DoguLabelVersion: "1.5.0"}
+
+		change, err := detect(t, testDogu("2.0.0"), release)
+
+		require.NoError(t, err)
+		assert.False(t, change.Requested)
+	})
+
 	t.Run("older requested version than the deployed chart version is a downgrade", func(t *testing.T) {
 		release := helmRelease(snapshot(1, "2.0.0", "deployed"))
 

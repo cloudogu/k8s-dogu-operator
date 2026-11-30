@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/upgrade"
 
 	v2 "github.com/cloudogu/k8s-dogu-lib/v3/api/v2"
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
@@ -110,6 +111,7 @@ func (s *ShutdownHandler) handleV3(ctx context.Context, k8sClient client.Client)
 				v3beta1.ConditionUpdatePending,
 				v3beta1.ConditionSchemaValidationSkipped,
 				v3beta1.ConditionExportModeActive,
+				upgrade.ConditionUpgradeValid,
 			} {
 				meta.SetStatusCondition(&current.Status.Conditions, metav1.Condition{
 					Type:               conditionType,
