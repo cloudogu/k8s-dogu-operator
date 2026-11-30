@@ -57,6 +57,7 @@ func TestNewDoguInstallOrChangeUseCase(t *testing.T) {
 	recorderMock := NewMockEventRecorder(t)
 	finalizerStep := &install.CreateFinalizerStep{}
 	validateUpgradeStep := &upgrade.ValidateUpgradeStep{}
+	upgradeSuspendStep := &install.SuspendHelmReleaseStep{}
 	ensureOCIStep := &install.EnsureOCIRepositoryStep{}
 	waitOCIStep := &install.WaitForOCIRepositoryReadyStep{}
 	validateChartStep := &install.ValidateChartStep{}
@@ -71,6 +72,7 @@ func TestNewDoguInstallOrChangeUseCase(t *testing.T) {
 	got := NewDoguInstallOrChangeUseCase(
 		finalizerStep,
 		validateUpgradeStep,
+		upgradeSuspendStep,
 		ensureOCIStep,
 		waitOCIStep,
 		validateChartStep,
@@ -89,6 +91,7 @@ func TestNewDoguInstallOrChangeUseCase(t *testing.T) {
 		"*install.ExportModeStep",
 		"*install.CreateFinalizerStep",
 		"*upgrade.ValidateUpgradeStep",
+		"*install.SuspendHelmReleaseStep",
 		"*install.EnsureOCIRepositoryStep",
 		"*install.WaitForOCIRepositoryReadyStep",
 		"*install.ValidateChartStep",

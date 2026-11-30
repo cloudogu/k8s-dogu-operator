@@ -63,6 +63,7 @@ func NewDoguDeleteUseCase(
 func NewDoguInstallOrChangeUseCase(
 	finalizerStep *install.CreateFinalizerStep,
 	validateUpgradeStep *upgrade.ValidateUpgradeStep,
+	upgradeSuspendStep *install.SuspendHelmReleaseStep,
 	ociStep *install.EnsureOCIRepositoryStep,
 	waitOCIStep *install.WaitForOCIRepositoryReadyStep,
 	validateChartStep *install.ValidateChartStep,
@@ -87,6 +88,9 @@ func NewDoguInstallOrChangeUseCase(
 			// A version change is validated against the dogu registry before the OCIRepository is switched to the new chart,
 			// so a refused upgrade leaves the chart source and thus the release of the dogu untouched.
 			validateUpgradeStep,
+			// The HelmRelease refers to the OCIRepository, so it is suspended for an outstanding upgrade before the
+			// OCIRepository serves the new chart; otherwise Flux would upgrade it with the old values right away.
+			upgradeSuspendStep,
 			ociStep,
 			waitOCIStep,
 			validateChartStep,
