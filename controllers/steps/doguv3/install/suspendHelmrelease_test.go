@@ -175,6 +175,35 @@ func assertSuspendRunResult(t *testing.T, k8sClient client.Client, dogu *doguv3.
 	assertSuspendTestConditionWithStatus(t, k8sClient, dogu, test.wantReason, status, test.wantMessage)
 }
 
+func TestSuspendHelmReleaseStep_RunWithConditionOnSuspendOnly(t *testing.T) {
+	t.Run("leaves the condition of another instance untouched without a reason to suspend", func(t *testing.T) {
+		dogu := newSuspendTestDogu()
+		dogu.Status.Conditions = []metav1.Condition{{Type: doguv3.ConditionSuspended, Status: metav1.ConditionTrue, Reason: "OtherReason", Message: "other message", ObservedGeneration: dogu.Generation}}
+		k8sClient := newSuspendRunTestClient(t, dogu, true, true)
+		notMatching := newMockSuspendPredicate(t)
+		notMatching.EXPECT().ShouldSuspend(mock.Anything, dogu).Return(suspension.Decision{}, nil)
+
+		result := NewSuspendHelmReleaseStep(k8sClient, nil, WithSuspendPredicates(notMatching), WithConditionOnSuspendOnly()).Run(t.Context(), dogu)
+
+		assert.Equal(t, stepsv3.Continue(), result)
+		assertSuspendTestReleaseSuspended(t, k8sClient, dogu, true)
+		assertSuspendTestConditionWithStatus(t, k8sClient, dogu, "OtherReason", metav1.ConditionTrue, "other message")
+	})
+
+	t.Run("suspends and sets the condition for a matching predicate", func(t *testing.T) {
+		dogu := newSuspendTestDogu()
+		k8sClient := newSuspendRunTestClient(t, dogu, true, false)
+		matching := newMockSuspendPredicate(t)
+		matching.EXPECT().ShouldSuspend(mock.Anything, dogu).Return(suspension.Decision{Suspend: true, Reason: "SomeReason", Message: "some message"}, nil)
+
+		result := NewSuspendHelmReleaseStep(k8sClient, nil, WithSuspendPredicates(matching), WithConditionOnSuspendOnly()).Run(t.Context(), dogu)
+
+		assert.Equal(t, stepsv3.Continue(), result)
+		assertSuspendTestReleaseSuspended(t, k8sClient, dogu, true)
+		assertSuspendTestConditionWithStatus(t, k8sClient, dogu, "SomeReason", metav1.ConditionTrue, "some message")
+	})
+}
+
 func TestSuspendHelmReleaseStep_RunErrors(t *testing.T) {
 	t.Run("requeue when reading HelmRelease fails", func(t *testing.T) {
 		dogu := newSuspendTestDogu()

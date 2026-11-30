@@ -26,6 +26,8 @@ type SuspendHelmReleaseStep struct {
 	k8sClient     K8sClient
 	eventRecorder EventRecorder
 	predicates    []suspendPredicate
+	// conditionOnSuspendOnly leaves the Suspended condition untouched unless the step suspends the HelmRelease.
+	conditionOnSuspendOnly bool
 }
 
 // SuspendHelmReleaseOption configures a SuspendHelmReleaseStep.
@@ -36,6 +38,15 @@ type SuspendHelmReleaseOption func(*SuspendHelmReleaseStep)
 func WithSuspendPredicates(predicates ...suspendPredicate) SuspendHelmReleaseOption {
 	return func(step *SuspendHelmReleaseStep) {
 		step.predicates = append(step.predicates, predicates...)
+	}
+}
+
+// WithConditionOnSuspendOnly lets the step write the Suspended condition only when it suspends the HelmRelease.
+// Without a reason to suspend, it leaves the condition to a later instance of the step that knows all reasons,
+// so two instances in one use-case do not overwrite each other's condition on every reconcile.
+func WithConditionOnSuspendOnly() SuspendHelmReleaseOption {
+	return func(step *SuspendHelmReleaseStep) {
+		step.conditionOnSuspendOnly = true
 	}
 }
 
@@ -78,6 +89,10 @@ func (shr *SuspendHelmReleaseStep) Run(ctx context.Context, doguResource *doguv3
 }
 
 func (shr *SuspendHelmReleaseStep) suspendOrRelease(ctx context.Context, doguResource *doguv3.Dogu, helmRelease *flux.HelmRelease, targetState desiredState) stepsv3.StepResult {
+	if shr.conditionOnSuspendOnly && !targetState.suspendHelmRelease {
+		return stepsv3.Continue()
+	}
+
 	err := shr.setSuspendValueOfHelmRelease(ctx, helmRelease, targetState.suspendHelmRelease)
 	if err != nil {
 		return stepsv3.RequeueWithError(err, doguv3.ReasonReconciliationPaused)
@@ -123,6 +138,7 @@ func (shr *SuspendHelmReleaseStep) expectedState(ctx context.Context, doguResour
 		if err != nil {
 			return desiredState{}, fmt.Errorf("failed to decide on suspending HelmRelease: %w", err)
 		}
+
 		if decision.Suspend {
 			return desiredState{
 				suspendHelmRelease: true,
