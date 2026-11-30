@@ -2,6 +2,7 @@ package upgrade
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
@@ -120,4 +121,29 @@ func TestDetector_Detect(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, Change{Kind: NoChange, Installed: "two", Target: "two"}, change)
 	})
+
+	rolloutTests := []struct {
+		name               string
+		label              string
+		history            *fluxhelm.Snapshot
+		wantRolloutStarted bool
+	}{
+		{name: "HelmRelease labelled with the target version", label: "2.0.0", history: snapshot(1, "1.5.0", "deployed"), wantRolloutStarted: true},
+		{name: "HelmRelease labelled with the target version but without deployed revision", label: "2.0.0", history: snapshot(1, "2.0.0", "failed"), wantRolloutStarted: true},
+		{name: "HelmRelease labelled with the installed version", label: "1.5.0", history: snapshot(1, "1.5.0", "deployed"), wantRolloutStarted: false},
+		{name: "HelmRelease without version label", label: "", history: snapshot(1, "1.5.0", "deployed"), wantRolloutStarted: false},
+	}
+	for _, tt := range rolloutTests {
+		t.Run(fmt.Sprintf("rollout started is %t for %s", tt.wantRolloutStarted, tt.name), func(t *testing.T) {
+			release := helmRelease(tt.history)
+			if tt.label != "" {
+				release.Labels = map[string]string{v3beta1.DoguLabelVersion: tt.label}
+			}
+
+			change, err := detect(t, testDogu("2.0.0"), release)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantRolloutStarted, change.RolloutStarted)
+		})
+	}
 }

@@ -43,6 +43,8 @@ const (
 	CauseInvalidDescriptor
 	// CauseDescriptorUnavailable means the dogu registry does not know or denies the target version.
 	CauseDescriptorUnavailable
+	// CauseDoguStopped means the dogu is stopped and the dogu can not be upgraded.
+	CauseDoguStopped
 )
 
 // Result is the validated version change of a dogu.
@@ -67,7 +69,9 @@ func NewValidator(detector ChangeDetector, doguRegistry DoguRegistryReader) *Val
 }
 
 // Validate validates the version change of the dogu against the upgrade descriptor of the target version from the dogu registry.
-// Downgrades and invalid versions are refused. A dev chart does not come from the dogu registry, so its upgrade is Skipped.
+// Downgrades and invalid versions are refused.
+// The upgrade of a stopped dogu is refused.
+// A dev chart does not come from the dogu registry, so its upgrade is Skipped.
 //
 // An error means the validation failed temporarily and should be retried.
 // It wraps ErrDescriptorUnavailable if the dogu registry failed.
@@ -104,6 +108,16 @@ func (v *Validator) Validate(ctx context.Context, dogu *v3beta1.Dogu, devChart b
 	}
 
 	upgradeName := fmt.Sprintf("Upgrade from version %s to %s", change.Installed, change.Target)
+	// A started rollout must not block the stop.
+	if dogu.Spec.Stopped && !change.RolloutStarted {
+		return Result{
+			Change:  change,
+			Verdict: Refused,
+			Cause:   CauseDoguStopped,
+			Message: fmt.Sprintf("%s is not allowed while the dogu is stopped", upgradeName),
+		}, nil
+	}
+
 	if devChart {
 		return Result{Change: change, Verdict: Skipped, Message: fmt.Sprintf("%s is not validated because the dogu uses a dev chart", upgradeName)}, nil
 	}

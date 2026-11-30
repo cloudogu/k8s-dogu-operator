@@ -30,6 +30,8 @@ const (
 	ReasonInvalidUpgradeDescriptor = "InvalidUpgradeDescriptor"
 	// ReasonUpgradeDescriptorUnavailable is the reason for ConditionValid when the dogu registry does not provide the upgrade descriptor.
 	ReasonUpgradeDescriptorUnavailable = "UpgradeDescriptorUnavailable"
+	// ReasonUpgradeNotAllowedWhileStopped is the reason for ConditionValid when the upgrade of a stopped dogu is requested.
+	ReasonUpgradeNotAllowedWhileStopped = "UpgradeNotAllowedWhileStopped"
 )
 
 // mapRefusedReasons maps the cause of a refused version change to the reason for ConditionValid.
@@ -45,6 +47,8 @@ func mapRefusedReasons(up upgrade.Cause) string {
 		return ReasonInvalidUpgradeDescriptor
 	case upgrade.CauseDescriptorUnavailable:
 		return ReasonUpgradeDescriptorUnavailable
+	case upgrade.CauseDoguStopped:
+		return ReasonUpgradeNotAllowedWhileStopped
 	default:
 		return ""
 	}

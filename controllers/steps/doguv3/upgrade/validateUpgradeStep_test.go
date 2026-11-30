@@ -103,7 +103,6 @@ func TestValidateUpgradeStep_Run(t *testing.T) {
 		assert.Equal(t, stepsv3.Continue(), got)
 	})
 
-
 	refusedTests := []struct {
 		name       string
 		change     upgrade.Change
@@ -115,6 +114,7 @@ func TestValidateUpgradeStep_Run(t *testing.T) {
 		{name: "missing upgrade path", change: detectedUpgrade, cause: upgrade.CauseInvalidUpgradePath, wantReason: v3beta1.ReasonNoUpgradePath},
 		{name: "invalid descriptor", change: detectedUpgrade, cause: upgrade.CauseInvalidDescriptor, wantReason: ReasonInvalidUpgradeDescriptor},
 		{name: "unavailable descriptor", change: detectedUpgrade, cause: upgrade.CauseDescriptorUnavailable, wantReason: ReasonUpgradeDescriptorUnavailable},
+		{name: "stopped dogu", change: detectedUpgrade, cause: upgrade.CauseDoguStopped, wantReason: ReasonUpgradeNotAllowedWhileStopped},
 	}
 	for _, tt := range refusedTests {
 		t.Run("refuses the version change because of "+tt.name, func(t *testing.T) {

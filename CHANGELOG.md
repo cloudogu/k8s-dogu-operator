@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - [#411] Detect and validate dogu v3 upgrades
 - [#416] Scale Workoads during dogu-upgrade 
+- [#416] Refuse the upgrade of a stopped v3 dogu
 
 ### Fixed
 - [#412] Migrate v2 dogus without a volume to v3

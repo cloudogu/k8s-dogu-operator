@@ -33,9 +33,11 @@ type Change struct {
 	Installed string
 	// Target is the version requested by the dogu resource.
 	Target string
+	// RolloutStarted means the operator has started the rollout of Target, while Installed stays at the previous version until it finishes.
+	RolloutStarted bool
 }
 
-// Detector derives the version Change of a dogu from the deployed revisions of its HelmRelease.
+// Detector derives the version Change of a dogu from the deployed revisions and the version label of its HelmRelease.
 type Detector struct {
 	client client.Reader
 }
@@ -59,6 +61,8 @@ func (d *Detector) Detect(ctx context.Context, dogu *v3beta1.Dogu) (Change, erro
 	if err != nil {
 		return change, fmt.Errorf("failed to get HelmRelease %s: %w", key, err)
 	}
+
+	change.RolloutStarted = release.Labels[v3beta1.DoguLabelVersion] == change.Target
 
 	installed, deployed := flux.DeployedChartVersion(release)
 	if !deployed {
