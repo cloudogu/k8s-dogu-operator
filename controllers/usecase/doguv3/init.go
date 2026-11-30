@@ -53,9 +53,18 @@ func NewDoguV3UseCases(
 	ociStep := install.NewEnsureOCIRepositoryStep(k8sClient, registryReader, recorder, operatorConfig.DoguV3DevChartsEnabled)
 	waitStep := install.NewWaitForOCIRepositoryReadyStep(k8sClient, recorder)
 	validateStep := install.NewValidateChartStep(chartService, assembler, resizeChecker, k8sClient)
-	resizePlanner := pvc.NewVolumeResizePlanner(install.NewChartRenderer(chartService, assembler), resizeChecker, apiReader, operatorConfig.OfflineVolumeExpansion)
+	// The resize planner reads the suspension uncached, so that it sees the suspension of the same reconcile.
+	uncachedReleaseReader := flux.NewHelmReleaseReader(apiReader, clientSet)
+	resizePlanner := pvc.NewVolumeResizePlanner(install.NewChartRenderer(chartService, assembler), resizeChecker, uncachedReleaseReader, operatorConfig.OfflineVolumeExpansion)
 	requestVolumeResizeStep := install.NewRequestVolumeResizeStep(resizePlanner, apiReader, k8sClient, recorder)
+	// The upgrade suspension reads the HelmRelease uncached: a cache that has not seen the target version requested by
+	// EnsureHelmReleaseStep yet would suspend the upgrade Flux has just started.
+	upgradeSuspendPredicate := doguupgrade.NewSuspendPredicate(doguupgrade.NewDetector(apiReader))
+	// The early instance suspends for an outstanding upgrade before the OCIRepository serves the new chart; otherwise it
+	// leaves the Suspended condition to the later instance, so both do not overwrite each other on every reconcile.
+	upgradeSuspendStep := install.NewSuspendHelmReleaseStep(k8sClient, recorder, install.WithSuspendPredicates(upgradeSuspendPredicate), install.WithConditionOnSuspendOnly())
 	suspendStep := install.NewSuspendHelmReleaseStep(k8sClient, recorder, install.WithSuspendPredicates(pvc.NewResizeSuspendPredicate(resizePlanner)))
+	upgradeDetector := doguupgrade.NewDetector(k8sClient)
 	helmReleaseStep := install.NewEnsureHelmReleaseStep(k8sClient, operatorConfig, chartService, assembler, recorder)
 	helmReleaseStatusStep := install.NewHelmReleaseStatusStep(k8sClient, chartService, assembler, operatorConfig, releaseReader, recorder)
 	exportModeStep := install.NewExportModeStep(k8sClient, recorder)
@@ -79,11 +88,10 @@ func NewDoguV3UseCases(
 	migrationJobStep := migration.NewMigrationJobStep(chartService, jobMonitor, recorder)
 	migrationCleanupStep := migration.NewMigrationCleanupStep(k8sClient, recorder)
 
-	upgradeDetector := doguupgrade.NewDetector(k8sClient)
 	upgradeValidator := doguupgrade.NewValidator(upgradeDetector, registryReader)
 	validateUpgradeStep := upgrade.NewValidateUpgradeStep(upgradeValidator, k8sClient, recorder, operatorConfig.DoguV3DevChartsEnabled)
 
-	installUseCase := NewDoguInstallOrChangeUseCase(finalizerStep, validateUpgradeStep, ociStep, waitStep, validateStep, suspendStep, requestVolumeResizeStep, helmReleaseStep, helmReleaseStatusStep, updatePendingStep, exportModeStep, volumeStatusStep, k8sClient, recorder)
+	installUseCase := NewDoguInstallOrChangeUseCase(finalizerStep, validateUpgradeStep, upgradeSuspendStep, ociStep, waitStep, validateStep, suspendStep, requestVolumeResizeStep, helmReleaseStep, helmReleaseStatusStep, updatePendingStep, exportModeStep, volumeStatusStep, k8sClient, recorder)
 	migrationUseCase := NewDoguMigrationUseCase(finalizerStep, migrationPreconditionsStep, ociStep, waitStep, validateStep, migrationSecretStep, migrateDoguPVCStep, cleanupV2ResourcesStep, prepareMigrationJobsStep, migrationHelmReleaseStep, migrationJobStep, migrationCleanupStep, k8sClient, recorder)
 	deleteUseCase := NewDoguDeleteUseCase(unsuspendStep, deleteHelmReleaseStep, deleteOCIRepositoryStep, removeFinalizerStep, k8sClient, recorder)
 
