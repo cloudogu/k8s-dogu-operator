@@ -5,10 +5,7 @@ import (
 	"fmt"
 
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
-	flux "github.com/fluxcd/helm-controller/api/v2"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // chartRenderer renders the chart of a dogu with its assembled values.
@@ -16,20 +13,25 @@ type chartRenderer interface {
 	Render(ctx context.Context, doguResource *v3beta1.Dogu) ([]*unstructured.Unstructured, error)
 }
 
+// suspendReader reports whether the HelmRelease of a dogu is requested to be suspended.
+type suspendReader interface {
+	Suspended(ctx context.Context, name, namespace string) (bool, error)
+}
+
 // VolumeResizePlanner derives the ResizePlan of a dogu, so that suspending the HelmRelease and requesting the resize act on the same rules.
 type VolumeResizePlanner struct {
 	renderer      chartRenderer
 	resizeChecker ResizeChecker
-	// apiReader reads the release uncached, so that both steps see the same suspend state.
-	apiReader        client.Reader
+	// suspension reads the release uncached, so that suspending the release and requesting the resize see the same suspend state.
+	suspension       suspendReader
 	offlineExpansion bool
 }
 
-func NewVolumeResizePlanner(renderer chartRenderer, resizeChecker ResizeChecker, apiReader client.Reader, offlineExpansion bool) *VolumeResizePlanner {
+func NewVolumeResizePlanner(renderer chartRenderer, resizeChecker ResizeChecker, suspension suspendReader, offlineExpansion bool) *VolumeResizePlanner {
 	return &VolumeResizePlanner{
 		renderer:         renderer,
 		resizeChecker:    resizeChecker,
-		apiReader:        apiReader,
+		suspension:       suspension,
 		offlineExpansion: offlineExpansion,
 	}
 }
@@ -45,29 +47,16 @@ func (vrp *VolumeResizePlanner) Plan(ctx context.Context, doguResource *v3beta1.
 		return ResizePlan{}, fmt.Errorf("failed to check volumes for resizing: %w", err)
 	}
 
-	// the suspend state only matters for claims still growing offline, so skip reading the release otherwise
+	// The unmounting phase only matters for claims still growing offline, so skip reading the release otherwise.
+	// A suspended release means an earlier pass of an offline resize stopped before EnsureHelmReleaseStep, which resumes it;
+	// the claims grown in that pass must stay unmounted until then.
 	inUnmountingPhase := false
 	if vrp.offlineExpansion && len(checkResult.InProgress) > 0 {
-		inUnmountingPhase, err = vrp.releaseSuspended(ctx, doguResource)
+		inUnmountingPhase, err = vrp.suspension.Suspended(ctx, doguResource.Spec.Name, doguResource.Namespace)
 		if err != nil {
-			return ResizePlan{}, err
+			return ResizePlan{}, fmt.Errorf("failed to determine whether the HelmRelease is suspended: %w", err)
 		}
 	}
 
 	return NewResizePlan(checkResult, inUnmountingPhase, vrp.offlineExpansion), nil
-}
-
-// releaseSuspended A suspended release means an earlier pass of an offline resize stopped before EnsureHelmReleaseStep,
-// which resumes it; the claims grown in that pass must stay unmounted until then.
-func (vrp *VolumeResizePlanner) releaseSuspended(ctx context.Context, doguResource *v3beta1.Dogu) (bool, error) {
-	release := &flux.HelmRelease{}
-	err := vrp.apiReader.Get(ctx, client.ObjectKey{Namespace: doguResource.Namespace, Name: doguResource.Spec.Name}, release)
-	if apierrors.IsNotFound(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("failed to get HelmRelease %q: %w", doguResource.Spec.Name, err)
-	}
-
-	return release.Spec.Suspend, nil
 }
