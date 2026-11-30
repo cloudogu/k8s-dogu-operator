@@ -8,6 +8,7 @@ import (
 	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/pvc"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/workloads"
+	fluxstate "github.com/cloudogu/k8s-dogu-operator/v3/internal/flux"
 	flux "github.com/fluxcd/helm-controller/api/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -92,7 +93,7 @@ func prepareResizeStepWithChecker(client client.Client, checker pvc.ResizeChecke
 	assembler := newMockValueAssembler(t)
 	assembler.EXPECT().Assemble(mock.Anything, doguResource, []byte("meta"), []byte(nil)).Return(assembledValues, nil).Maybe()
 
-	planner := pvc.NewVolumeResizePlanner(NewChartRenderer(chartService, assembler), checker, client, true)
+	planner := pvc.NewVolumeResizePlanner(NewChartRenderer(chartService, assembler), checker, fluxstate.NewHelmReleaseReader(client, nil), true)
 	return NewRequestVolumeResizeStep(planner, client, client, record.NewFakeRecorder(10))
 }
 
