@@ -7,6 +7,7 @@ import (
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
 	doguv3steps "github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/pvc"
+	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/suspension"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/values"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/workloads"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -37,6 +38,11 @@ type ResizeChecker interface {
 type VolumeDiscovery interface {
 	Workloads(ctx context.Context, namespace, doguName string) (workloads.Workloads, error)
 	Volumes(ctx context.Context, namespace string, workloads workloads.Workloads) ([]pvc.Volume, error)
+}
+
+// suspendPredicate decides on a reason to suspend the HelmRelease of a dogu, besides a stopped or paused dogu.
+type suspendPredicate interface {
+	ShouldSuspend(ctx context.Context, doguResource *v3beta1.Dogu) (suspension.Decision, error)
 }
 
 type ResizePlanner interface {
