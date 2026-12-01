@@ -94,6 +94,23 @@ func (s *Service) RuntimePatchTemplate(ctx context.Context, doguResource *v3beta
 	return nil, false, nil
 }
 
+// DoguUpgrades returns the raw upgrade file from the chart root, which describes the upgrade path of the dogu, if present.
+// The bool reports whether the file exists.
+func (s *Service) DoguUpgrades(ctx context.Context, doguResource *v3beta1.Dogu) ([]byte, bool, error) {
+	chart, err := s.chartFor(ctx, doguResource)
+	if err != nil {
+		return nil, false, err
+	}
+
+	for _, file := range chart.raw.Files {
+		if file.Name == doguUpgradesFileName {
+			return file.Data, true, nil
+		}
+	}
+
+	return nil, false, nil
+}
+
 // DoguMetaValues returns the raw dogu-meta-values file from the chart, if present. The bool
 // reports whether the file exists.
 func (s *Service) DoguMetaValues(ctx context.Context, doguResource *v3beta1.Dogu) ([]byte, bool, error) {
