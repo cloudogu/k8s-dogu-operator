@@ -14,6 +14,7 @@ Für Administratoren ändert sich vor allem:
 - [v3-Dogus installieren](installing_v3_dogus_de.md): Voraussetzungen, Installation und Prüfen der Installation
 - [v3-Dogus konfigurieren](configuring_v3_dogus_de.md): Values, Mapped Values, Log-Level, globale Konfiguration, Validierung und Neustartverhalten
 - [v3-Dogus stoppen, starten und neu starten](stopping_starting_and_restarting_v3_dogus_de.md): Stoppen, Starten, Pausieren und Neustart
+- [v3-Dogus upgraden](upgrading_v3_dogus_de.md): Ablauf, erlaubte Versionswechsel, Fehlerbilder und Hinweise für Dogu-Entwickler
 - [Conditions und Events von v3-Dogus](conditions_and_events_de.md): Referenz aller Conditions und Events
 - [Migration von v2](migrating_from_v2_to_v3_de.md): Umstellung eines installierten v2-Dogus auf v3
 

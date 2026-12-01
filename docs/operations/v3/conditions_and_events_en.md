@@ -24,20 +24,21 @@ kubectl -n ecosystem get events --field-selector involvedObject.kind=Dogu,involv
 It is `True` when the desired state of the dogu resource is fully applied.
 With `False`, the reason names the operation in progress or the error that occurred:
 
-| Reason                                                                   | Meaning                                                                         |
-|--------------------------------------------------------------------------|---------------------------------------------------------------------------------|
-| `Installing`, `Upgrading`, `Starting`, `Stopping`, `ResizingPVC`         | An operation is in progress; no action needed.                                  |
-| `WorkloadsNotReady`                                                      | The dogu is rolled out, but not all pods are ready yet.                         |
-| `ReconciliationPaused`                                                   | `spec.pauseReconciliation` is set.                                              |
-| `DownloadFailed`                                                         | The dogu could not be fetched from the dogu registry.                           |
-| `Unauthorized`                                                           | No access to the chart registry (`ces-container-registries`).                   |
-| `ChartNotFound`                                                          | The version does not exist as a v3 dogu.                                        |
-| `SchemaInvalid`, `RenderFailed`, `VolumeShrink`, `StorageClassImmutable` | Invalid configuration, see [Validation](configuring_v3_dogus_en.md#validation). |
-| `InstallFailed`, `UpgradeFailed`                                         | Installation or upgrade failed; retried automatically.                          |
-| `MigrationPending`, `MigrationFailed`                                    | See [Migrating from v2](migrating_from_v2_to_v3_en.md).                         |
-| `Deleting`, `DeletionFailed`, `DeletionStalled`                          | The dogu is being deleted or the deletion failed or is blocked.                 |
-| `DowngradeNotAllowed`                                                    | A migration back from v3 to v2 is not supported.                                |
-| `StepFailed`, `ReconciliationAborted`                                    | Generic error; message and operator log name the cause.                         |
+| Reason                                                                                        | Meaning                                                                                             |
+|-----------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------|
+| `Installing`, `Upgrading`, `Starting`, `Stopping`, `ResizingPVC`                              | An operation is in progress; no action needed.                                                      |
+| `WorkloadsNotReady`                                                                           | The dogu is rolled out, but not all pods are ready yet.                                             |
+| `ReconciliationPaused`                                                                        | `spec.pauseReconciliation` is set.                                                                  |
+| `DownloadFailed`                                                                              | The dogu could not be fetched from the dogu registry.                                               |
+| `Unauthorized`                                                                                | No access to the chart registry (`ces-container-registries`).                                       |
+| `ChartNotFound`                                                                               | The version does not exist as a v3 dogu.                                                            |
+| `SchemaInvalid`, `RenderFailed`, `VolumeShrink`, `StorageClassImmutable`                      | Invalid configuration, see [Validation](configuring_v3_dogus_en.md#validation).                     |
+| `InstallFailed`, `UpgradeFailed`                                                              | Installation or upgrade failed; retried automatically.                                              |
+| `MigrationPending`, `MigrationFailed`                                                         | See [Migrating from v2](migrating_from_v2_to_v3_en.md).                                             |
+| `Deleting`, `DeletionFailed`, `DeletionStalled`                                               | The dogu is being deleted or the deletion failed or is blocked.                                     |
+| `DowngradeNotAllowed`                                                                         | A downgrade to an older version or a migration back from v3 to v2 is not supported.                 |
+| `NoUpgradePath`, `InvalidVersion`, `InvalidUpgradeDescriptor`, `UpgradeDescriptorUnavailable` | The version change was refused, see [Upgrading v3 dogus](upgrading_v3_dogus_en.md#troubleshooting). |
+| `StepFailed`, `ReconciliationAborted`                                                         | Generic error; message and operator log name the cause.                                             |
 
 If an operation fails, the dogu usually keeps running with its previous state.
 Once the cause is fixed, the operator continues the operation automatically.
@@ -63,15 +64,17 @@ A dogu can therefore be `Ready=True` and `Healthy=False` at the same time, e.g. 
 
 Events record operations and state changes of the dogu and are mainly used for retrospective troubleshooting.
 
-| Type    | Reason                         | Trigger                                               |
-|---------|--------------------------------|-------------------------------------------------------|
-| Normal  | `ReconcileSucceeded`           | The desired state is applied.                         |
-| Normal  | `ChartAvailable`               | The chart was pulled or the installation was updated. |
-| Warning | Reason of `Ready`              | An operation was aborted, e.g. `SchemaInvalid`.       |
-| Normal  | `Succeeded`                    | `Healthy` changes to `True`.                          |
-| Warning | `WorkloadsNotReady`, `Stopped` | `Healthy` changes to `False`.                         |
-| Normal  | `UpdatePending`                | A change waits for the end of the pause.              |
-| Normal  | `ResizingPVC`                  | A volume is being expanded.                           |
+| Type    | Reason                         | Trigger                                                              |
+|---------|--------------------------------|----------------------------------------------------------------------|
+| Normal  | `ReconcileSucceeded`           | The desired state is applied.                                        |
+| Normal  | `ChartAvailable`               | The chart was pulled or the installation was updated.                |
+| Warning | Reason of `Ready`              | An operation was aborted, e.g. `SchemaInvalid`.                      |
+| Normal  | `Succeeded`                    | `Healthy` changes to `True`.                                         |
+| Warning | `WorkloadsNotReady`, `Stopped` | `Healthy` changes to `False`.                                        |
+| Normal  | `UpdatePending`                | A change waits for the end of the pause.                             |
+| Normal  | `ResizingPVC`                  | A volume is being expanded.                                          |
+| Normal  | `UpgradeDetected`              | An upgrade to a new version was detected.                            |
+| Normal  | `UpgradeValidationSkipped`     | The upgrade of a dev chart is not checked against the dogu registry. |
 
 Automatic retries and pauses produce no warning events.
 The current state is always in the conditions.
