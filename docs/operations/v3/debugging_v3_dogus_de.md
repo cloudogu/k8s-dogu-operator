@@ -1,7 +1,7 @@
 # Debugging von V3-Dogus
 
 Wenn ein Dogu nicht ordnungsgemäß läuft, muss möglicherweise innerhalb des Clusters eine Fehlersuche durchgeführt werden, indem über `kubectl` eine Verbindung zu den entsprechenden Pods hergestellt wird. In vielen Fällen sind die Vorgehensweisen bei V2- und V3-Dogus identisch, es gibt jedoch auch Unterschiede.
-Während V2-Dogus in ihrem Dogu-CR ein [`supportMode`](../dogu_support_mode_en.md)-Flag hatten, ist dies bei V3-Dogus nicht mehr der Fall. Mit dem Kommando [`kubectl debug`](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_debug/) können jedoch sehr ähnliche Ergebnisse erzielt werden.
+Während V2-Dogus in ihrem Dogu-CR ein [`supportMode`](../dogu_support_mode_de.md)-Flag hatten, ist dies bei V3-Dogus nicht mehr der Fall. Mit dem Kommando [`kubectl debug`](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_debug/) können jedoch sehr ähnliche Ergebnisse erzielt werden.
 
 ## Verbindung zu einem laufenden Pod herstellen
 
