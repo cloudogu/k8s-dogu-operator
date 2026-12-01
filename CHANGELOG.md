@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 ### Added
 - [#411] Detect and validate dogu v3 upgrades
-- [#416] Scale Workoads during dogu-upgrade
+- [#416] Scale Workloads during dogu-upgrade
 - [#420] Apply dogu v3 upgrade config
 
 ### Fixed
