@@ -15,6 +15,7 @@ import (
 	values3 "github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/values"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/logging"
 	flux "github.com/fluxcd/helm-controller/api/v2"
+	"github.com/fluxcd/pkg/apis/kustomize"
 	fluxoci "github.com/fluxcd/source-controller/api/v1"
 	core "k8s.io/api/core/v1"
 	apiext "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -136,8 +137,13 @@ func configureHelmRelease(release *flux.HelmRelease, doguResource *doguv3.Dogu, 
 		},
 		Interval: *helmReconcileInterval,
 		DriftDetection: &flux.DriftDetection{
-			Mode:   flux.DriftDetectionEnabled,
-			Ignore: []flux.IgnoreRule{},
+			Mode: flux.DriftDetectionEnabled,
+			Ignore: []flux.IgnoreRule{
+				{ // the backup-operator sets this annotation during restores to avoid cleanup of service accounts
+					Paths:  []string{"/metadata/annotations/helm.sh~1resource-policy"},
+					Target: &kustomize.Selector{Group: "k8s.cloudogu.com", Kind: "ServiceAccountRequest"},
+				},
+			},
 		},
 		// PVC resize, as the third possible reason for a suspension, is handled in earlier steps
 		Suspend: doguResource.Spec.Stopped || doguResource.Spec.PauseReconciliation,
