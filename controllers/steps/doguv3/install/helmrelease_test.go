@@ -510,3 +510,50 @@ func TestEnsureHelmReleaseStep_Run(t *testing.T) {
 		})
 	}
 }
+
+func TestEnsureHelmReleaseStep_Run_ReleaseModifier(t *testing.T) {
+	testScheme := runtime.NewScheme()
+	_ = core.AddToScheme(testScheme)
+	_ = doguv3.AddToScheme(testScheme)
+	_ = fluxhelm.AddToScheme(testScheme)
+
+	run := func(t *testing.T, modifier releaseModifier) (v3steps.StepResult, client.Client) {
+		t.Helper()
+		doguResource := newTestDogu(false, false)
+		globalConfig := &core.ConfigMap{Namespace: "namespace", Name: "global-config", Data: map[string]string{"config.yaml": "{}"}}
+		k8sClient := fake.NewClientBuilder().WithScheme(testScheme).WithObjects(doguResource, globalConfig).Build()
+		service := newMockChartService(t)
+		service.EXPECT().DoguMetaValues(mock.Anything, doguResource).Return(nil, false, nil)
+		service.EXPECT().RuntimePatchTemplate(mock.Anything, doguResource).Return(nil, false, nil)
+		recorder := NewMockEventRecorder(t)
+		recorder.EXPECT().Event(doguResource, core.EventTypeNormal, doguv3.ConditionChartAvailable, mock.Anything).Maybe()
+		step := NewEnsureHelmReleaseStep(k8sClient, &config.OperatorConfig{}, service, values3.NewAssembler(k8sClient), recorder, WithReleaseModifier(modifier))
+
+		return step.Run(t.Context(), doguResource), k8sClient
+	}
+
+	t.Run("applies the modifier to the HelmRelease it creates", func(t *testing.T) {
+		modifier := newMockReleaseModifier(t)
+		modifier.EXPECT().Modify(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ *doguv3.Dogu, release *fluxhelm.HelmRelease) error {
+			release.Spec.Upgrade.Timeout = &metav1.Duration{Duration: time.Minute}
+			return nil
+		})
+
+		result, k8sClient := run(t, modifier)
+
+		require.Equal(t, v3steps.Continue(), result)
+		release := &fluxhelm.HelmRelease{}
+		require.NoError(t, k8sClient.Get(t.Context(), client.ObjectKey{Namespace: "namespace", Name: "dogu"}, release))
+		assert.Equal(t, &metav1.Duration{Duration: time.Minute}, release.Spec.Upgrade.Timeout)
+	})
+
+	t.Run("requeues if the modifier fails", func(t *testing.T) {
+		modifier := newMockReleaseModifier(t)
+		modifier.EXPECT().Modify(mock.Anything, mock.Anything, mock.Anything).Return(assert.AnError)
+
+		result, _ := run(t, modifier)
+
+		require.ErrorIs(t, result.Err, assert.AnError)
+		assert.Equal(t, doguv3.ReasonInstalling, result.ReadyReason)
+	})
+}

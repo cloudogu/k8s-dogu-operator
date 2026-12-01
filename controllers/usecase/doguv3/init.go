@@ -67,7 +67,8 @@ func NewDoguV3UseCases(
 	// leaves the Suspended condition to the later instance, so both do not overwrite each other on every reconcile.
 	upgradeSuspendStep := install.NewSuspendHelmReleaseStep(k8sClient, recorder, install.WithSuspendPredicates(upgradeSuspendPredicate), install.WithConditionOnSuspendOnly())
 	suspendStep := install.NewSuspendHelmReleaseStep(k8sClient, recorder, install.WithSuspendPredicates(pvc.NewResizeSuspendPredicate(resizePlanner)))
-	helmReleaseStep := install.NewEnsureHelmReleaseStep(k8sClient, operatorConfig, chartService, assembler, recorder)
+	upgradeOptionsModifier := install.NewUpgradeOptionsModifier(doguupgrade.NewHelmOptionsReader(upgradeDetector, chartService))
+	helmReleaseStep := install.NewEnsureHelmReleaseStep(k8sClient, operatorConfig, chartService, assembler, recorder, install.WithReleaseModifier(upgradeOptionsModifier))
 	helmReleaseStatusStep := install.NewHelmReleaseStatusStep(k8sClient, chartService, assembler, operatorConfig, releaseReader, recorder)
 	exportModeStep := install.NewExportModeStep(k8sClient, recorder)
 	updatePendingStep := install.NewUpdatePendingStep(k8sClient)

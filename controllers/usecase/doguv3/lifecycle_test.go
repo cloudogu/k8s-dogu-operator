@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/cloudogu/dogu-lib/doguv3"
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
@@ -49,6 +50,11 @@ func (r *lifecycleRegistry) Get(_ context.Context, id doguv3.Identifier) (*doguv
 type lifecycleChart struct {
 	metaError            error
 	runtimePatchTemplate []byte
+	upgradeFile          []byte
+}
+
+func (c *lifecycleChart) DoguUpgrades(context.Context, *v3beta1.Dogu) ([]byte, bool, error) {
+	return c.upgradeFile, c.upgradeFile != nil, nil
 }
 
 func (c *lifecycleChart) DoguMetaValues(context.Context, *v3beta1.Dogu) ([]byte, bool, error) {
@@ -137,7 +143,8 @@ func newLifecycleFixture(t *testing.T) *lifecycleFixture {
 		install.NewValidateChartStep(f.chart, assembler, resizeChecker, f.k8s),
 		install.NewSuspendHelmReleaseStep(f.k8s, recorder, install.WithSuspendPredicates(pvc.NewResizeSuspendPredicate(resizePlanner))),
 		install.NewRequestVolumeResizeStep(resizePlanner, f.k8s, f.k8s, recorder),
-		install.NewEnsureHelmReleaseStep(f.k8s, operatorConfig, f.chart, assembler, recorder),
+		install.NewEnsureHelmReleaseStep(f.k8s, operatorConfig, f.chart, assembler, recorder,
+			install.WithReleaseModifier(install.NewUpgradeOptionsModifier(doguupgrade.NewHelmOptionsReader(upgradeDetector, f.chart)))),
 		install.NewHelmReleaseStatusStep(f.k8s, f.chart, assembler, operatorConfig, fluxstate.NewHelmReleaseReader(f.k8s, helmClient), recorder),
 		install.NewUpdatePendingStep(f.k8s), install.NewExportModeStep(f.k8s, recorder),
 		install.NewVolumeStatusStep(f.chart, assembler, workloads.NewDiscovery(f.k8s), f.k8s, recorder),
@@ -319,6 +326,23 @@ func TestV3UpgradeConfigResetOfAStoppedDoguIsPending(t *testing.T) {
 	assert.Equal(t, metav1.ConditionTrue, pending.Status)
 	assert.Equal(t, v3beta1.ReasonStopped, pending.Reason)
 	assert.Equal(t, map[string]any{"isUpgrade": false, "from": "", "to": ""}, f.release.GetValues()[values.UpgradeConfigKey], "the reset is prepared in the suspended release")
+}
+
+func TestV3UpgradeAppliesHelmTimeoutUntilReset(t *testing.T) {
+	f := newLifecycleFixture(t)
+	f.registry.upgrades = []doguv3.Upgrade{{From: ">=1.0.0 <2.0.0", To: "2.0.0"}}
+	f.chart.upgradeFile = []byte("upgrades: [{from: '>=1.0.0 <2.0.0', to: '2.0.0', helmTimeout: 15m}]")
+
+	f.applyUpgrade(t)
+
+	require.NotNil(t, f.release.Spec.Upgrade.Timeout, "the upgrade is applied with the timeout of its entry")
+	assert.Equal(t, 15*time.Minute, f.release.Spec.Upgrade.Timeout.Duration)
+
+	_, err := f.useCase.HandleUntilApplied(t.Context(), f.dogu)
+
+	require.NoError(t, err)
+	require.NoError(t, f.k8s.Get(t.Context(), client.ObjectKeyFromObject(f.release), f.release))
+	assert.Nil(t, f.release.Spec.Upgrade.Timeout, "the reset after the upgrade drops the timeout")
 }
 
 func TestV3RefusedUpgradeLeavesChartSourceAndReleaseUntouched(t *testing.T) {

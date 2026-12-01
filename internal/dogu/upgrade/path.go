@@ -19,6 +19,8 @@ var (
 type pathStep struct {
 	from *semver.Constraints
 	to   *semver.Version
+	// index is the position of the entry in the upgrade descriptor.
+	index int
 }
 
 // ValidatePath checks whether the upgrade from the installed to the target version is allowed by the upgrade descriptor of the target version.
@@ -104,7 +106,7 @@ func reachableLater(steps []pathStep, from, target *semver.Version) (bool, error
 
 func parseSteps(upgrades []doguv3.Upgrade) ([]pathStep, error) {
 	steps := make([]pathStep, 0, len(upgrades))
-	for _, upgrade := range upgrades {
+	for index, upgrade := range upgrades {
 		from, err := semver.NewConstraint(upgrade.From)
 		if err != nil {
 			return nil, fmt.Errorf("failed to parse from range %q: %w", upgrade.From, err)
@@ -115,7 +117,7 @@ func parseSteps(upgrades []doguv3.Upgrade) ([]pathStep, error) {
 			return nil, fmt.Errorf("failed to parse to version %q: %w", upgrade.To, err)
 		}
 
-		steps = append(steps, pathStep{from: from, to: to})
+		steps = append(steps, pathStep{from: from, to: to, index: index})
 	}
 
 	return steps, nil

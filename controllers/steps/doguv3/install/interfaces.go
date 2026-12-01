@@ -8,8 +8,10 @@ import (
 	doguv3steps "github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/pvc"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/suspension"
+	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/upgrade"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/values"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/workloads"
+	flux "github.com/fluxcd/helm-controller/api/v2"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -38,6 +40,16 @@ type ResizeChecker interface {
 type VolumeDiscovery interface {
 	Workloads(ctx context.Context, namespace, doguName string) (workloads.Workloads, error)
 	Volumes(ctx context.Context, namespace string, workloads workloads.Workloads) ([]pvc.Volume, error)
+}
+
+// releaseModifier adjusts the desired HelmRelease of a dogu after its spec has been built.
+type releaseModifier interface {
+	Modify(ctx context.Context, doguResource *v3beta1.Dogu, release *flux.HelmRelease) error
+}
+
+// helmOptionsReader returns the options of the Helm operation that applies an upgrade of a dogu.
+type helmOptionsReader interface {
+	HelmOptions(ctx context.Context, doguResource *v3beta1.Dogu) (upgrade.HelmOptions, error)
 }
 
 // suspendPredicate decides on a reason to suspend the HelmRelease of a dogu, besides a stopped or paused dogu.

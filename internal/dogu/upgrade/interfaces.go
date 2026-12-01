@@ -19,3 +19,8 @@ type DoguRegistryReader interface {
 type valueAssembler interface {
 	Assemble(ctx context.Context, cr *v3beta1.Dogu, valuesMeta, runtimePatchTemplate []byte) (values.Values, error)
 }
+
+// doguUpgradesReader reads the upgrade file of the chart the dogu currently refers to.
+type doguUpgradesReader interface {
+	DoguUpgrades(ctx context.Context, dogu *v3beta1.Dogu) ([]byte, bool, error)
+}
