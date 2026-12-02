@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - [#415] Ignore the `helm.sh/resource-policy` annotation on ServiceAccountRequests during drift detection.
   - This is used by the backup-operator to avoid cleanup of service accounts during restores.
+### Added
+- [#422] Operation docs for dogu v3 upgrades
 
 ## [v3.39.2] - 2026-11-27
 ### Fixed

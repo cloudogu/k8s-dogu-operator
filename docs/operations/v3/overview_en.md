@@ -12,6 +12,7 @@ For administrators, the main changes are:
 ## Contents
 
 - [Installing v3 dogus](installing_v3_dogus_en.md): prerequisites, installation and checking the installation
+- [Upgrading a v3 dogu](upgrading_v3_dogus_en.md)
 - [Configuring v3 dogus](configuring_v3_dogus_en.md): values, mapped values, log level, global configuration, validation and restart behaviour
 - [Stopping, starting and restarting v3 dogus](stopping_starting_and_restarting_v3_dogus_en.md): stopping, starting, pausing and restarting
 - [Conditions and events of v3 dogus](conditions_and_events_en.md): reference of all conditions and events
