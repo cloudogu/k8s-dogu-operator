@@ -33,8 +33,15 @@ type Change struct {
 	Installed string
 	// Target is the version requested by the dogu resource.
 	Target string
-	// RolloutStarted means the operator has started the rollout of Target, while Installed stays at the previous version until it finishes.
-	RolloutStarted bool
+	// Requested reports whether the HelmRelease already requests the target version.
+	Requested bool
+	// Suspended reports whether the HelmRelease is suspended, so Flux does not apply it.
+	Suspended bool
+}
+
+// Preparing reports whether the change is an upgrade whose rollout has not been handed to Flux yet.
+func (c Change) Preparing() bool {
+	return c.Kind == Upgrade && (!c.Requested || c.Suspended)
 }
 
 // Detector derives the version Change of a dogu from the deployed revisions and the version label of its HelmRelease.
@@ -49,52 +56,37 @@ func NewDetector(c client.Reader) *Detector {
 
 // Detect returns the version Change of the given dogu.
 func (d *Detector) Detect(ctx context.Context, dogu *v3beta1.Dogu) (Change, error) {
-	change, _, err := d.detect(ctx, dogu)
-	return change, err
-}
-
-// PreparingUpgrade reports whether the upgrade of the dogu is detected and its rollout has not started yet.
-func (d *Detector) PreparingUpgrade(ctx context.Context, dogu *v3beta1.Dogu) (bool, error) {
-	change, release, err := d.detect(ctx, dogu)
-	if err != nil {
-		return false, err
-	}
-
-	return change.Kind == Upgrade && (!change.RolloutStarted || release.Spec.Suspend), nil
-}
-
-// detect returns the version Change of the dogu and its HelmRelease, which is nil if it does not exist.
-func (d *Detector) detect(ctx context.Context, dogu *v3beta1.Dogu) (Change, *fluxhelm.HelmRelease, error) {
 	change := Change{Kind: NoChange, Target: dogu.Spec.Version}
 
 	release := &fluxhelm.HelmRelease{}
 	key := client.ObjectKey{Namespace: dogu.Namespace, Name: dogu.Spec.Name}
 	err := d.client.Get(ctx, key, release)
 	if apierrors.IsNotFound(err) {
-		return change, nil, nil
+		return change, nil
 	}
 
 	if err != nil {
-		return change, nil, fmt.Errorf("failed to get HelmRelease %s: %w", key, err)
+		return change, fmt.Errorf("failed to get HelmRelease %s: %w", key, err)
 	}
 
-	change.RolloutStarted = release.Labels[v3beta1.DoguLabelVersion] == change.Target
+	change.Requested = release.Labels[v3beta1.DoguLabelVersion] == change.Target
+	change.Suspended = release.Spec.Suspend
 
 	installed, deployed := flux.DeployedChartVersion(release)
 	if !deployed {
-		return change, release, nil
+		return change, nil
 	}
 
 	change.Installed = installed
 	if installed == change.Target {
-		return change, release, nil
+		return change, nil
 	}
 
 	installedVersion, installedErr := semver.NewVersion(installed)
 	targetVersion, targetErr := semver.NewVersion(change.Target)
 	if installedErr != nil || targetErr != nil {
 		change.Kind = InvalidVersion
-		return change, release, nil
+		return change, nil
 	}
 
 	switch targetVersion.Compare(installedVersion) {
@@ -104,5 +96,5 @@ func (d *Detector) detect(ctx context.Context, dogu *v3beta1.Dogu) (Change, *flu
 		change.Kind = Downgrade
 	}
 
-	return change, release, nil
+	return change, nil
 }

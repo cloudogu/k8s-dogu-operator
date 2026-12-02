@@ -56,7 +56,8 @@ func TestNewDoguInstallOrChangeUseCase(t *testing.T) {
 	clientMock := NewMockK8sClient(t)
 	recorderMock := NewMockEventRecorder(t)
 	finalizerStep := &install.CreateFinalizerStep{}
-	suspendForUpgradeStep := &install.SuspendForUpgradeStep{}
+	validateUpgradeStep := &upgrade.ValidateUpgradeStep{}
+	upgradeSuspendStep := &install.SuspendHelmReleaseStep{}
 	ensureOCIStep := &install.EnsureOCIRepositoryStep{}
 	waitOCIStep := &install.WaitForOCIRepositoryReadyStep{}
 	validateChartStep := &install.ValidateChartStep{}
@@ -71,7 +72,8 @@ func TestNewDoguInstallOrChangeUseCase(t *testing.T) {
 
 	got := NewDoguInstallOrChangeUseCase(
 		finalizerStep,
-		suspendForUpgradeStep,
+		validateUpgradeStep,
+		upgradeSuspendStep,
 		ensureOCIStep,
 		waitOCIStep,
 		validateChartStep,
@@ -90,7 +92,8 @@ func TestNewDoguInstallOrChangeUseCase(t *testing.T) {
 	wantTypes := []string{
 		"*install.ExportModeStep",
 		"*install.CreateFinalizerStep",
-		"*install.SuspendForUpgradeStep",
+		"*upgrade.ValidateUpgradeStep",
+		"*install.SuspendHelmReleaseStep",
 		"*install.EnsureOCIRepositoryStep",
 		"*install.WaitForOCIRepositoryReadyStep",
 		"*install.ValidateChartStep",
@@ -148,32 +151,6 @@ func TestNewDoguMigrationUseCase(t *testing.T) {
 		"*install.EnsureHelmReleaseStep",
 		"*migration.MigrationJobStep",
 		"*migration.MigrationCleanupStep",
-	}
-
-	assert.NotNil(t, got)
-	assert.Equal(t, clientMock, got.k8sClient)
-	assert.Equal(t, recorderMock, got.eventRecorder)
-	require.True(t,
-		slices.Equal(typesOf(got.steps), wantTypes),
-		"order mismatch: got=%v want=%v",
-		typesOf(got.steps), wantTypes,
-	)
-}
-
-func TestNewDoguUpgradeUseCase(t *testing.T) {
-	clientMock := NewMockK8sClient(t)
-	recorderMock := NewMockEventRecorder(t)
-
-	got := NewDoguUpgradeUseCase(
-		&install.ExportModeStep{},
-		&upgrade.ValidateUpgradeStep{},
-		clientMock,
-		recorderMock,
-	)
-
-	wantTypes := []string{
-		"*install.ExportModeStep",
-		"*upgrade.ValidateUpgradeStep",
 	}
 
 	assert.NotNil(t, got)

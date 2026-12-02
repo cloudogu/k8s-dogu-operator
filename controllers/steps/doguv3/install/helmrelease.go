@@ -32,6 +32,7 @@ type EnsureHelmReleaseStep struct {
 	chartService          chartService
 	assembler             valueAssembler
 	disableWait           bool
+	modifiers             []releaseModifier
 }
 
 // EnsureHelmReleaseOption configures an EnsureHelmReleaseStep.
@@ -42,6 +43,14 @@ type EnsureHelmReleaseOption func(*EnsureHelmReleaseStep)
 func WithoutWait() EnsureHelmReleaseOption {
 	return func(step *EnsureHelmReleaseStep) {
 		step.disableWait = true
+	}
+}
+
+// WithReleaseModifier adjusts the desired HelmRelease after its spec has been built, in the given order.
+// The spec is built on every reconcile, so an adjustment is undone once a modifier no longer applies it.
+func WithReleaseModifier(modifiers ...releaseModifier) EnsureHelmReleaseOption {
+	return func(step *EnsureHelmReleaseStep) {
+		step.modifiers = append(step.modifiers, modifiers...)
 	}
 }
 
@@ -82,6 +91,13 @@ func (ehr *EnsureHelmReleaseStep) Run(ctx context.Context, doguResource *doguv3.
 		configureHelmRelease(release, doguResource, combinedValues, &ehr.retryInterval, &ehr.helmReconcileInterval)
 		release.Spec.Install.DisableWait = ehr.disableWait
 		release.Spec.Upgrade.DisableWait = ehr.disableWait
+
+		for _, modifier := range ehr.modifiers {
+			if lErr := modifier.Modify(ctx, doguResource, release); lErr != nil {
+				return lErr
+			}
+		}
+
 		return controllerutil.SetControllerReference(doguResource, release, ehr.k8sClient.Scheme())
 	})
 

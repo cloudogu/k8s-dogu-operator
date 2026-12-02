@@ -94,19 +94,16 @@ func (s *Service) RuntimePatchTemplate(ctx context.Context, doguResource *v3beta
 	return nil, false, nil
 }
 
-// UpgradeDescriptorFileName is the file in the chart root that describes the upgrades to the chart version.
-const UpgradeDescriptorFileName = "dogu-upgrade.yaml"
-
-// UpgradeDescriptor returns the raw upgrade descriptor file from the chart root, if present. The bool
-// reports whether the file exists.
-func (s *Service) UpgradeDescriptor(ctx context.Context, doguResource *v3beta1.Dogu) ([]byte, bool, error) {
+// DoguUpgrades returns the raw upgrade file from the chart root, which describes the upgrade path of the dogu, if present.
+// The bool reports whether the file exists.
+func (s *Service) DoguUpgrades(ctx context.Context, doguResource *v3beta1.Dogu) ([]byte, bool, error) {
 	chart, err := s.chartFor(ctx, doguResource)
 	if err != nil {
 		return nil, false, err
 	}
 
 	for _, file := range chart.raw.Files {
-		if file.Name == UpgradeDescriptorFileName {
+		if file.Name == doguUpgradesFileName {
 			return file.Data, true, nil
 		}
 	}

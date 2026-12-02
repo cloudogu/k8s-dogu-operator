@@ -7,8 +7,11 @@ import (
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
 	doguv3steps "github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/pvc"
+	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/suspension"
+	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/upgrade"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/values"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/workloads"
+	flux "github.com/fluxcd/helm-controller/api/v2"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -40,6 +43,21 @@ type VolumeDiscovery interface {
 	Volumes(ctx context.Context, namespace string, workloads workloads.Workloads) ([]pvc.Volume, error)
 }
 
+// releaseModifier adjusts the desired HelmRelease of a dogu after its spec has been built.
+type releaseModifier interface {
+	Modify(ctx context.Context, doguResource *v3beta1.Dogu, release *flux.HelmRelease) error
+}
+
+// helmOptionsReader returns the options of the Helm operation that applies an upgrade of a dogu.
+type helmOptionsReader interface {
+	HelmOptions(ctx context.Context, doguResource *v3beta1.Dogu) (upgrade.HelmOptions, error)
+}
+
+// suspendPredicate decides on a reason to suspend the HelmRelease of a dogu, besides a stopped or paused dogu.
+type suspendPredicate interface {
+	ShouldSuspend(ctx context.Context, doguResource *v3beta1.Dogu) (suspension.Decision, error)
+}
+
 type ResizePlanner interface {
 	Plan(ctx context.Context, doguResource *v3beta1.Dogu) (pvc.ResizePlan, error)
 }
@@ -57,8 +75,8 @@ type WorkloadScaler interface {
 	ScaleDown(ctx context.Context, releaseKey client.ObjectKey, workloads workloads.Workloads) (workloads.ScaleState, error)
 }
 
-type UpgradePreparation interface {
-	PreparingUpgrade(ctx context.Context, dogu *v3beta1.Dogu) (bool, error)
+type UpgradeDetector interface {
+	Detect(ctx context.Context, dogu *v3beta1.Dogu) (upgrade.Change, error)
 }
 
 type UpgradeScaleSelectors interface {

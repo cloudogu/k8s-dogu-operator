@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/cloudogu/dogu-lib/doguv3"
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
 	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/config"
 	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3/install"
+	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3/upgrade"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/pvc"
 	doguupgrade "github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/upgrade"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/values"
@@ -36,15 +38,23 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-type lifecycleRegistry struct{}
+// lifecycleRegistry describes every dogu version with the same upgrade path.
+type lifecycleRegistry struct {
+	upgrades []doguv3.Upgrade
+}
 
-func (lifecycleRegistry) Get(_ context.Context, id doguv3.Identifier) (*doguv3.Dogu, error) {
-	return &doguv3.Dogu{Chart: "oci://registry.example/scm", Version: id.Version}, nil
+func (r *lifecycleRegistry) Get(_ context.Context, id doguv3.Identifier) (*doguv3.Dogu, error) {
+	return &doguv3.Dogu{Chart: "oci://registry.example/scm", Version: id.Version, Upgrades: r.upgrades}, nil
 }
 
 type lifecycleChart struct {
 	metaError            error
 	runtimePatchTemplate []byte
+	upgradeFile          []byte
+}
+
+func (c *lifecycleChart) DoguUpgrades(context.Context, *v3beta1.Dogu) ([]byte, bool, error) {
+	return c.upgradeFile, c.upgradeFile != nil, nil
 }
 
 func (c *lifecycleChart) DoguMetaValues(context.Context, *v3beta1.Dogu) ([]byte, bool, error) {
@@ -53,10 +63,6 @@ func (c *lifecycleChart) DoguMetaValues(context.Context, *v3beta1.Dogu) ([]byte,
 
 func (c *lifecycleChart) RuntimePatchTemplate(context.Context, *v3beta1.Dogu) ([]byte, bool, error) {
 	return c.runtimePatchTemplate, c.runtimePatchTemplate != nil, nil
-}
-
-func (*lifecycleChart) UpgradeDescriptor(context.Context, *v3beta1.Dogu) ([]byte, bool, error) {
-	return nil, false, nil
 }
 
 func (*lifecycleChart) ValidateValues(context.Context, *v3beta1.Dogu, map[string]any) error {
@@ -75,8 +81,10 @@ type lifecycleFixture struct {
 	repository *source.OCIRepository
 	deployment *apps.Deployment
 	chart      *lifecycleChart
+	registry   *lifecycleRegistry
 	k8s        client.Client
 	storage    *storage.Storage
+	recorder   *record.FakeRecorder
 	useCase    *DoguUseCase
 }
 
@@ -107,7 +115,8 @@ func newLifecycleFixture(t *testing.T) *lifecycleFixture {
 			ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "ecosystem", UID: "web-uid", Labels: map[string]string{v3beta1.DoguLabelName: "scm"}},
 			Spec:       apps.DeploymentSpec{Replicas: ptr.To[int32](2)},
 		},
-		chart: &lifecycleChart{},
+		chart:    &lifecycleChart{},
+		registry: &lifecycleRegistry{},
 	}
 	global := &core.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "global-config", Namespace: "ecosystem"},
 		Data: map[string]string{"config.yaml": "fqdn: ces.example"}}
@@ -117,21 +126,26 @@ func newLifecycleFixture(t *testing.T) *lifecycleFixture {
 	helmClient := kubernetesfake.NewClientset()
 	f.storage = storage.Init(driver.NewSecrets(helmClient.CoreV1().Secrets(f.dogu.Namespace)))
 	recorder := record.NewFakeRecorder(100)
-	assembler := values.NewAssembler(f.k8s)
+	f.recorder = recorder
+	upgradeDetector := doguupgrade.NewDetector(f.k8s)
+	assembler := doguupgrade.NewValuesAssembler(values.NewAssembler(f.k8s), upgradeDetector)
 	operatorConfig := &config.OperatorConfig{}
 	resizeChecker := pvc.NewResizeChecker(f.k8s)
-	resizePlanner := install.NewVolumeResizePlanner(f.chart, assembler, resizeChecker, f.k8s, operatorConfig.OfflineVolumeExpansion)
-	upgradeDetector := doguupgrade.NewDetector(f.k8s)
+	resizePlanner := pvc.NewVolumeResizePlanner(install.NewChartRenderer(f.chart, assembler), resizeChecker, fluxstate.NewHelmReleaseReader(f.k8s, helmClient), operatorConfig.OfflineVolumeExpansion)
+	upgradeValidator := doguupgrade.NewValidator(upgradeDetector, f.registry)
+	upgradeSuspendPredicate := doguupgrade.NewSuspendPredicate(upgradeDetector)
 	f.useCase = NewDoguInstallOrChangeUseCase(
 		install.NewCreateFinalizerStep(f.k8s),
-		install.NewSuspendForUpgradeStep(upgradeDetector, f.k8s, recorder),
-		install.NewEnsureOCIRepositoryStep(f.k8s, lifecycleRegistry{}, recorder, operatorConfig.DoguV3DevChartsEnabled),
+		upgrade.NewValidateUpgradeStep(upgradeValidator, f.k8s, recorder, operatorConfig.DoguV3DevChartsEnabled),
+		install.NewSuspendHelmReleaseStep(f.k8s, recorder, install.WithSuspendPredicates(upgradeSuspendPredicate), install.WithConditionOnSuspendOnly()),
+		install.NewEnsureOCIRepositoryStep(f.k8s, f.registry, recorder, operatorConfig.DoguV3DevChartsEnabled),
 		install.NewWaitForOCIRepositoryReadyStep(f.k8s, recorder),
 		install.NewValidateChartStep(f.chart, assembler, resizeChecker, f.k8s),
-		install.NewSuspendHelmReleaseStep(f.k8s, resizePlanner, upgradeDetector, recorder),
+		install.NewSuspendHelmReleaseStep(f.k8s, recorder, install.WithSuspendPredicates(pvc.NewResizeSuspendPredicate(resizePlanner))),
 		install.NewScaleDownForUpgradeStep(upgradeDetector, doguupgrade.NewScaleSelectorReader(upgradeDetector, f.chart), workloads.NewDiscovery(f.k8s), workloads.NewScaler(f.k8s), recorder),
 		install.NewRequestVolumeResizeStep(resizePlanner, f.k8s, f.k8s, recorder),
-		install.NewEnsureHelmReleaseStep(f.k8s, operatorConfig, f.chart, assembler, recorder),
+		install.NewEnsureHelmReleaseStep(f.k8s, operatorConfig, f.chart, assembler, recorder,
+			install.WithReleaseModifier(install.NewUpgradeOptionsModifier(doguupgrade.NewHelmOptionsReader(upgradeDetector, f.chart)))),
 		install.NewHelmReleaseStatusStep(f.k8s, f.chart, assembler, operatorConfig, fluxstate.NewHelmReleaseReader(f.k8s, helmClient), recorder),
 		install.NewUpdatePendingStep(f.k8s), install.NewExportModeStep(f.k8s, recorder),
 		install.NewVolumeStatusStep(f.chart, assembler, workloads.NewDiscovery(f.k8s), f.k8s, recorder),
@@ -152,19 +166,236 @@ func (f *lifecycleFixture) stop(t *testing.T) {
 	require.NoError(t, f.k8s.Get(t.Context(), client.ObjectKeyFromObject(f.release), f.release))
 }
 
+// drainEvents returns the events recorded so far.
+func (f *lifecycleFixture) drainEvents() []string {
+	var events []string
+	for {
+		select {
+		case event := <-f.recorder.Events:
+			events = append(events, event)
+		default:
+			return events
+		}
+	}
+}
+
+func TestV3RequestedUpgradeIsNotValidatedAgainWhileFluxDeploysIt(t *testing.T) {
+	f := newLifecycleFixture(t)
+	f.registry.upgrades = []doguv3.Upgrade{{From: ">=1.0.0 <2.0.0", To: "2.0.0"}}
+	f.stop(t)
+	require.Equal(t, "2.0.0", f.release.Labels[v3beta1.DoguLabelVersion], "the HelmRelease requests the target version")
+	require.Equal(t, "1.0.0", f.release.Status.History.Latest().ChartVersion, "Flux has not deployed it yet")
+	f.drainEvents()
+	upgradeValid := meta.FindStatusCondition(f.dogu.Status.Conditions, doguupgrade.ConditionUpgradeValid)
+	require.NotNil(t, upgradeValid)
+	upgradeValidBefore := *upgradeValid
+
+	_, err := f.useCase.HandleUntilApplied(t.Context(), f.dogu)
+
+	require.NoError(t, err)
+	assert.Equal(t, upgradeValidBefore, *meta.FindStatusCondition(f.dogu.Status.Conditions, doguupgrade.ConditionUpgradeValid))
+	assert.NotContains(t, f.drainEvents(), "Normal UpgradeDetected Upgrade from version 1.0.0 to 2.0.0 detected")
+}
+
+func TestV3RefusedDowngradeLeavesChartSourceUntouched(t *testing.T) {
+	f := newLifecycleFixture(t)
+	f.dogu.Spec.Version = "0.9.0"
+	require.NoError(t, f.k8s.Update(t.Context(), f.dogu))
+
+	delay, err := f.useCase.HandleUntilApplied(t.Context(), f.dogu)
+
+	require.NoError(t, err)
+	assert.Zero(t, delay, "a refused downgrade aborts instead of retrying")
+	upgradeValid := meta.FindStatusCondition(f.dogu.Status.Conditions, doguupgrade.ConditionUpgradeValid)
+	require.NotNil(t, upgradeValid)
+	assert.Equal(t, metav1.ConditionFalse, upgradeValid.Status)
+	assert.Equal(t, upgrade.ReasonDowngradeNotAllowed, upgradeValid.Reason)
+	require.NoError(t, f.k8s.Get(t.Context(), client.ObjectKeyFromObject(f.repository), f.repository))
+	assert.Equal(t, "1.0.0", f.repository.Spec.Reference.Tag)
+}
+
+// run lets the dogu and its HelmRelease run instead of the stopped default of the fixture.
+func (f *lifecycleFixture) run(t *testing.T) {
+	t.Helper()
+	f.dogu.Spec.Stopped = false
+	require.NoError(t, f.k8s.Update(t.Context(), f.dogu))
+	f.release.Spec.Suspend = false
+	require.NoError(t, f.k8s.Update(t.Context(), f.release))
+}
+
+// setRepositoryReady simulates whether Flux has fetched the chart the OCIRepository refers to.
+func (f *lifecycleFixture) setRepositoryReady(t *testing.T, ready bool) {
+	t.Helper()
+	require.NoError(t, f.k8s.Get(t.Context(), client.ObjectKeyFromObject(f.repository), f.repository))
+	f.repository.Status.Conditions = nil
+	if ready {
+		f.repository.Status.Conditions = []metav1.Condition{{Type: fluxmeta.ReadyCondition, Status: metav1.ConditionTrue}}
+	}
+	require.NoError(t, f.k8s.Update(t.Context(), f.repository))
+}
+
+func (f *lifecycleFixture) assertReleaseSuspended(t *testing.T, suspended bool, msgAndArgs ...any) {
+	t.Helper()
+	require.NoError(t, f.k8s.Get(t.Context(), client.ObjectKeyFromObject(f.release), f.release))
+	assert.Equal(t, suspended, f.release.Spec.Suspend, msgAndArgs...)
+}
+
+func TestV3UpgradeSuspendsReleaseUntilItIsApplied(t *testing.T) {
+	f := newLifecycleFixture(t)
+	f.run(t)
+	f.registry.upgrades = []doguv3.Upgrade{{From: ">=1.0.0 <2.0.0", To: "2.0.0"}}
+	f.setRepositoryReady(t, false)
+
+	// the reconcile stops while Flux fetches the new chart
+	delay, err := f.useCase.HandleUntilApplied(t.Context(), f.dogu)
+
+	require.NoError(t, err)
+	assert.Positive(t, delay)
+	upgradeValid := meta.FindStatusCondition(f.dogu.Status.Conditions, doguupgrade.ConditionUpgradeValid)
+	require.NotNil(t, upgradeValid)
+	assert.Equal(t, metav1.ConditionTrue, upgradeValid.Status)
+	assert.Equal(t, upgrade.ReasonUpgradeValid, upgradeValid.Reason)
+	assert.Contains(t, f.drainEvents(), "Normal UpgradeDetected Upgrade from version 1.0.0 to 2.0.0 detected")
+	require.NoError(t, f.k8s.Get(t.Context(), client.ObjectKeyFromObject(f.repository), f.repository))
+	assert.Equal(t, "2.0.0", f.repository.Spec.Reference.Tag)
+	f.assertReleaseSuspended(t, true, "the release must not pick up the new chart with the old values")
+	suspended := meta.FindStatusCondition(f.dogu.Status.Conditions, v3beta1.ConditionSuspended)
+	require.NotNil(t, suspended)
+	assert.Equal(t, metav1.ConditionTrue, suspended.Status)
+	assert.Equal(t, doguupgrade.ReasonUpgradeInProgress, suspended.Reason)
+	assert.NotEqual(t, "2.0.0", f.release.Labels[v3beta1.DoguLabelVersion], "the release does not request the target yet")
+
+	// EnsureHelmReleaseStep resumes the release together with the target version
+	f.setRepositoryReady(t, true)
+	_, err = f.useCase.HandleUntilApplied(t.Context(), f.dogu)
+
+	require.NoError(t, err)
+	f.assertReleaseSuspended(t, false)
+	assert.Equal(t, "2.0.0", f.release.Labels[v3beta1.DoguLabelVersion])
+	resumed := meta.FindStatusCondition(f.dogu.Status.Conditions, v3beta1.ConditionSuspended)
+	require.NotNil(t, resumed)
+	assert.Equal(t, metav1.ConditionFalse, resumed.Status, "the resumed release is not reported as suspended")
+	assert.Equal(t, v3beta1.ReasonNotSuspended, resumed.Reason)
+	assert.JSONEq(t, `{"mode":"new","global":{"cesConfig":{"fqdn":"ces.example"}},"upgradeConfig":{"isUpgrade":true,"from":"1.0.0","to":"2.0.0"}}`, string(f.release.Spec.Values.Raw))
+	assert.True(t, meta.IsStatusConditionTrue(f.dogu.Status.Conditions, v3beta1.ConditionValid), "the chart of the target version is valid")
+
+	// Flux still deploys the upgrade, which must not be interrupted, even by a reconcile that stops before EnsureHelmReleaseStep
+	require.Equal(t, "1.0.0", f.release.Status.History.Latest().ChartVersion)
+	f.setRepositoryReady(t, false)
+	_, err = f.useCase.HandleUntilApplied(t.Context(), f.dogu)
+
+	require.NoError(t, err)
+	f.assertReleaseSuspended(t, false, "a requested upgrade is not suspended again")
+}
+
+// applyUpgrade lets the running dogu hand its upgrade to Flux, which deploys it with the upgrade config.
+func (f *lifecycleFixture) applyUpgrade(t *testing.T) {
+	t.Helper()
+	f.run(t)
+	_, err := f.useCase.HandleUntilApplied(t.Context(), f.dogu)
+	require.NoError(t, err)
+	require.NoError(t, f.k8s.Get(t.Context(), client.ObjectKeyFromObject(f.release), f.release))
+	require.Equal(t, map[string]any{"isUpgrade": true, "from": "1.0.0", "to": "2.0.0"}, f.release.GetValues()[values.UpgradeConfigKey])
+	f.recordUpgradeDeployment(t)
+}
+
+func TestV3UpgradeConfigIsResetOnceTheUpgradeIsDeployed(t *testing.T) {
+	f := newLifecycleFixture(t)
+	f.applyUpgrade(t)
+
+	_, err := f.useCase.HandleUntilApplied(t.Context(), f.dogu)
+
+	require.NoError(t, err)
+	require.NoError(t, f.k8s.Get(t.Context(), client.ObjectKeyFromObject(f.release), f.release))
+	assert.Equal(t, map[string]any{"isUpgrade": false, "from": "", "to": ""}, f.release.GetValues()[values.UpgradeConfigKey])
+	f.assertReleaseSuspended(t, false)
+}
+
+// The reset of the upgrade config is a change of the HelmRelease like any other, so a dogu stopped before the reset is
+// rolled out reports it as pending until it is started again.
+func TestV3UpgradeConfigResetOfAStoppedDoguIsPending(t *testing.T) {
+	f := newLifecycleFixture(t)
+	f.applyUpgrade(t)
+	f.dogu.Spec.Stopped = true
+	f.dogu.Generation++
+	require.NoError(t, f.k8s.Update(t.Context(), f.dogu))
+
+	f.stop(t)
+
+	pending := meta.FindStatusCondition(f.dogu.Status.Conditions, v3beta1.ConditionUpdatePending)
+	require.NotNil(t, pending)
+	assert.Equal(t, metav1.ConditionTrue, pending.Status)
+	assert.Equal(t, v3beta1.ReasonStopped, pending.Reason)
+	assert.Equal(t, map[string]any{"isUpgrade": false, "from": "", "to": ""}, f.release.GetValues()[values.UpgradeConfigKey], "the reset is prepared in the suspended release")
+}
+
+func TestV3UpgradeAppliesHelmTimeoutUntilReset(t *testing.T) {
+	f := newLifecycleFixture(t)
+	f.registry.upgrades = []doguv3.Upgrade{{From: ">=1.0.0 <2.0.0", To: "2.0.0"}}
+	f.chart.upgradeFile = []byte("upgrades: [{from: '>=1.0.0 <2.0.0', to: '2.0.0', helmTimeout: 15m}]")
+
+	f.applyUpgrade(t)
+
+	require.NotNil(t, f.release.Spec.Upgrade.Timeout, "the upgrade is applied with the timeout of its entry")
+	assert.Equal(t, 15*time.Minute, f.release.Spec.Upgrade.Timeout.Duration)
+
+	_, err := f.useCase.HandleUntilApplied(t.Context(), f.dogu)
+
+	require.NoError(t, err)
+	require.NoError(t, f.k8s.Get(t.Context(), client.ObjectKeyFromObject(f.release), f.release))
+	assert.Nil(t, f.release.Spec.Upgrade.Timeout, "the reset after the upgrade drops the timeout")
+}
+
+func TestV3RefusedUpgradeLeavesChartSourceAndReleaseUntouched(t *testing.T) {
+	f := newLifecycleFixture(t)
+	f.run(t)
+	f.registry.upgrades = []doguv3.Upgrade{{From: ">=1.0.0 <1.5.0", To: "1.5.0"}}
+
+	delay, err := f.useCase.HandleUntilApplied(t.Context(), f.dogu)
+
+	require.NoError(t, err)
+	assert.Zero(t, delay, "a refused upgrade aborts instead of retrying")
+	upgradeValid := meta.FindStatusCondition(f.dogu.Status.Conditions, doguupgrade.ConditionUpgradeValid)
+	require.NotNil(t, upgradeValid)
+	assert.Equal(t, metav1.ConditionFalse, upgradeValid.Status)
+	assert.Equal(t, v3beta1.ReasonNoUpgradePath, upgradeValid.Reason)
+	assert.Equal(t, v3beta1.ReasonNoUpgradePath, meta.FindStatusCondition(f.dogu.Status.Conditions, v3beta1.ConditionReady).Reason)
+	assert.Nil(t, meta.FindStatusCondition(f.dogu.Status.Conditions, v3beta1.ConditionSuspended))
+	require.NoError(t, f.k8s.Get(t.Context(), client.ObjectKeyFromObject(f.repository), f.repository))
+	assert.Equal(t, "1.0.0", f.repository.Spec.Reference.Tag)
+	f.assertReleaseSuspended(t, false)
+	assert.Equal(t, "old", f.release.GetValues()["mode"])
+	assert.Empty(t, f.release.Labels[v3beta1.DoguLabelVersion])
+}
+
 func TestV3StoppedReleaseUpdatesInputAndRetainsPending(t *testing.T) {
 	f := newLifecycleFixture(t)
 	f.stop(t)
 	assert.True(t, meta.IsStatusConditionTrue(f.dogu.Status.Conditions, v3beta1.ConditionUpdatePending))
 	assert.Equal(t, "2.0.0", f.release.Labels[v3beta1.DoguLabelVersion])
-	assert.JSONEq(t, `{"mode":"new","global":{"cesConfig":{"fqdn":"ces.example"}}}`, string(f.release.Spec.Values.Raw))
+	assert.JSONEq(t, `{"mode":"new","global":{"cesConfig":{"fqdn":"ces.example"}},"upgradeConfig":{"isUpgrade":true,"from":"1.0.0","to":"2.0.0"}}`, string(f.release.Spec.Values.Raw))
 	assert.True(t, f.release.Spec.Suspend)
 	assert.Equal(t, "1.0.0", f.release.Status.History.Latest().ChartVersion)
 	require.NoError(t, f.k8s.Get(t.Context(), client.ObjectKeyFromObject(f.deployment), f.deployment))
 	assert.Zero(t, *f.deployment.Spec.Replicas)
 }
 
+// recordDeployment simulates the settled state after Flux deployed the target version: the operator reset the upgrade
+// config in the HelmRelease once the upgrade was deployed, and Flux deployed that reset as well.
 func (f *lifecycleFixture) recordDeployment(t *testing.T) {
+	t.Helper()
+	releaseValues := f.release.GetValues()
+	releaseValues[values.UpgradeConfigKey] = map[string]any{"isUpgrade": false, "from": "", "to": ""}
+	raw, err := json.Marshal(releaseValues)
+	require.NoError(t, err)
+	f.release.Spec.Values = &apiext.JSON{Raw: raw}
+	require.NoError(t, f.k8s.Update(t.Context(), f.release))
+	f.recordUpgradeDeployment(t)
+}
+
+// recordUpgradeDeployment simulates Flux having deployed the HelmRelease as it is, so an upgrade is deployed with its
+// upgrade config, but the reset of that config is not rolled out yet.
+func (f *lifecycleFixture) recordUpgradeDeployment(t *testing.T) {
 	t.Helper()
 	f.release.Status.History = helm.Snapshots{{Name: "scm", Version: 2, ChartVersion: "2.0.0", Status: "deployed"}}
 	f.release.Status.ObservedGeneration = f.release.Generation

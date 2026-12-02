@@ -18,23 +18,25 @@ import (
 const (
 	// ReasonUpgradeDetected is the reason of the event recorded when a dogu upgrade is detected.
 	ReasonUpgradeDetected = "UpgradeDetected"
-	// ReasonDowngradeNotAllowed is the reason for ConditionValid when an older version than the installed one is requested.
+	// ReasonDowngradeNotAllowed is the reason for ConditionUpgradeValid when an older version than the installed one is requested.
 	ReasonDowngradeNotAllowed = "DowngradeNotAllowed"
-	// ReasonInvalidVersion is the reason for ConditionValid when the requested or the installed version is not a valid semantic version.
+	// ReasonInvalidVersion is the reason for ConditionUpgradeValid when the requested or the installed version is not a valid semantic version.
 	ReasonInvalidVersion = "InvalidVersion"
-	// ReasonUpgradeValid is the reason for ConditionValid when the upgrade descriptor allows the upgrade.
+	// ReasonUpgradeValid is the reason for ConditionUpgradeValid when the upgrade descriptor allows the upgrade.
 	ReasonUpgradeValid = "UpgradeValid"
-	// ReasonUpgradeValidationSkipped is the reason for ConditionValid when the upgrade of a dogu with a dev chart is not validated.
+	// ReasonUpgradeValidationSkipped is the reason for ConditionUpgradeValid when the upgrade of a dogu with a dev chart is not validated.
 	ReasonUpgradeValidationSkipped = "UpgradeValidationSkipped"
-	// ReasonInvalidUpgradeDescriptor is the reason for ConditionValid when the upgrade descriptor cannot be parsed or is ambiguous.
-	ReasonInvalidUpgradeDescriptor = install.ReasonInvalidUpgradeDescriptor
-	// ReasonUpgradeDescriptorUnavailable is the reason for ConditionValid when the dogu registry does not provide the upgrade descriptor.
+	// ReasonNoVersionChange is the reason for ConditionUpgradeValid when the dogu is not installed yet or its requested version is installed.
+	ReasonNoVersionChange = "NoVersionChange"
+	// ReasonInvalidUpgradeDescriptor is the reason for ConditionUpgradeValid when the upgrade descriptor cannot be parsed or is ambiguous.
+	ReasonInvalidUpgradeDescriptor = "InvalidUpgradeDescriptor"
+	// ReasonUpgradeDescriptorUnavailable is the reason for ConditionUpgradeValid when the dogu registry does not provide the upgrade descriptor.
 	ReasonUpgradeDescriptorUnavailable = "UpgradeDescriptorUnavailable"
-	// ReasonUpgradeNotAllowedWhileStopped is the reason for ConditionValid when the upgrade of a stopped dogu is requested.
-	ReasonUpgradeNotAllowedWhileStopped = "UpgradeNotAllowedWhileStopped"
 )
 
-// mapRefusedReasons maps the cause of a refused version change to the reason for ConditionValid.
+const messageNoVersionChange = "There is no version change to validate"
+
+// mapRefusedReasons maps the cause of a refused version change to the reason for ConditionUpgradeValid.
 func mapRefusedReasons(up upgrade.Cause) string {
 	switch up {
 	case upgrade.CauseDowngrade:
@@ -47,14 +49,12 @@ func mapRefusedReasons(up upgrade.Cause) string {
 		return ReasonInvalidUpgradeDescriptor
 	case upgrade.CauseDescriptorUnavailable:
 		return ReasonUpgradeDescriptorUnavailable
-	case upgrade.CauseDoguStopped:
-		return ReasonUpgradeNotAllowedWhileStopped
 	default:
 		return ""
 	}
 }
 
-// ValidateUpgradeStep validates the version change of a dogu and records the result in ConditionValid.
+// ValidateUpgradeStep validates the version change of a dogu and records the result in ConditionUpgradeValid.
 // A refused version change aborts the reconciliation, so the release of the dogu stays untouched.
 type ValidateUpgradeStep struct {
 	validator        UpgradeValidator
@@ -93,6 +93,9 @@ func (s *ValidateUpgradeStep) Run(ctx context.Context, doguResource *v3beta1.Dog
 	case upgrade.Refused:
 		return s.refuse(ctx, doguResource, result)
 	default:
+		if _, err = s.updateUpgradeValidCondition(ctx, doguResource, metav1.ConditionTrue, ReasonNoVersionChange, messageNoVersionChange); err != nil {
+			return stepsv3.RequeueWithError(err, v3beta1.ReasonInstalling)
+		}
 		return stepsv3.Continue()
 	}
 }
@@ -105,22 +108,25 @@ func (s *ValidateUpgradeStep) recordDetectedUpgrade(ctx context.Context, doguRes
 	logging.Info(ctx, msg, "dogu", doguResource.Name)
 }
 
-// retry requeues the reconciliation. A temporarily unavailable upgrade descriptor invalidates the dogu until it is available.
+// retry requeues the reconciliation. A temporarily unavailable upgrade descriptor invalidates the upgrade until it is available.
+// Any other error occurs before the version change is known, so the dogu is not reported as upgrading.
 func (s *ValidateUpgradeStep) retry(ctx context.Context, doguResource *v3beta1.Dogu, err error) stepsv3.StepResult {
-	if errors.Is(err, upgrade.ErrDescriptorUnavailable) {
-		if _, updateErr := s.updateValidCondition(ctx, doguResource, metav1.ConditionFalse, ReasonUpgradeDescriptorUnavailable, err.Error()); updateErr != nil {
-			err = errors.Join(err, updateErr)
-		}
+	if !errors.Is(err, upgrade.ErrDescriptorUnavailable) {
+		return stepsv3.RequeueWithError(err, v3beta1.ReasonInstalling)
+	}
+
+	if _, updateErr := s.updateUpgradeValidCondition(ctx, doguResource, metav1.ConditionFalse, ReasonUpgradeDescriptorUnavailable, err.Error()); updateErr != nil {
+		err = errors.Join(err, updateErr)
 	}
 
 	return stepsv3.RequeueWithError(err, v3beta1.ReasonUpgrading)
 }
 
 // refuse aborts the reconciliation, so the release of the dogu stays untouched.
-// A refused upgrade is recorded only when ConditionValid changes, so requeues do not repeat the event.
+// A refused upgrade is recorded only when ConditionUpgradeValid changes, so requeues do not repeat the event.
 func (s *ValidateUpgradeStep) refuse(ctx context.Context, doguResource *v3beta1.Dogu, result upgrade.Result) stepsv3.StepResult {
 	reason := mapRefusedReasons(result.Cause)
-	changed, err := s.updateValidCondition(ctx, doguResource, metav1.ConditionFalse, reason, result.Message)
+	changed, err := s.updateUpgradeValidCondition(ctx, doguResource, metav1.ConditionFalse, reason, result.Message)
 	if err != nil {
 		return stepsv3.RequeueWithError(err, v3beta1.ReasonUpgrading)
 	}
@@ -136,10 +142,10 @@ func (s *ValidateUpgradeStep) refuse(ctx context.Context, doguResource *v3beta1.
 	return stepsv3.Abort(reason, result.Message)
 }
 
-// accept marks the dogu as valid and continues the reconciliation.
-// The upgrade is recorded only when ConditionValid changes, so requeues do not repeat the events.
+// accept marks the upgrade as valid and continues the reconciliation.
+// The upgrade is recorded only when ConditionUpgradeValid changes, so requeues do not repeat the events.
 func (s *ValidateUpgradeStep) accept(ctx context.Context, doguResource *v3beta1.Dogu, result upgrade.Result, reason string) stepsv3.StepResult {
-	changed, err := s.updateValidCondition(ctx, doguResource, metav1.ConditionTrue, reason, result.Message)
+	changed, err := s.updateUpgradeValidCondition(ctx, doguResource, metav1.ConditionTrue, reason, result.Message)
 	if err != nil {
 		return stepsv3.RequeueWithError(err, v3beta1.ReasonUpgrading)
 	}
@@ -156,10 +162,10 @@ func (s *ValidateUpgradeStep) accept(ctx context.Context, doguResource *v3beta1.
 	return stepsv3.Continue()
 }
 
-// updateValidCondition sets ConditionValid of the dogu and persists it if it changed. It reports whether the condition changed.
-func (s *ValidateUpgradeStep) updateValidCondition(ctx context.Context, doguResource *v3beta1.Dogu, status metav1.ConditionStatus, reason, message string) (bool, error) {
+// updateUpgradeValidCondition sets ConditionUpgradeValid of the dogu and persists it if it changed. It reports whether the condition changed.
+func (s *ValidateUpgradeStep) updateUpgradeValidCondition(ctx context.Context, doguResource *v3beta1.Dogu, status metav1.ConditionStatus, reason, message string) (bool, error) {
 	changed := meta.SetStatusCondition(&doguResource.Status.Conditions, metav1.Condition{
-		Type:               v3beta1.ConditionValid,
+		Type:               upgrade.ConditionUpgradeValid,
 		Status:             status,
 		Reason:             reason,
 		Message:            message,
@@ -171,7 +177,7 @@ func (s *ValidateUpgradeStep) updateValidCondition(ctx context.Context, doguReso
 	}
 
 	if err := s.k8sClient.Status().Update(ctx, doguResource); err != nil {
-		return false, fmt.Errorf("failed to update valid condition of dogu %q: %w", doguResource.Name, err)
+		return false, fmt.Errorf("failed to update upgrade valid condition of dogu %q: %w", doguResource.Name, err)
 	}
 
 	return true, nil

@@ -21,6 +21,13 @@ import (
 
 var scaleDownReleaseKey = client.ObjectKey{Namespace: "ecosystem", Name: "ldap"}
 
+func newScaleDownTestDogu() *doguv3.Dogu {
+	return &doguv3.Dogu{
+		ObjectMeta: metav1.ObjectMeta{Name: "ldap", Namespace: "ecosystem"},
+		Spec:       doguv3.DoguSpec{Name: "ldap", Version: "2.0.0"},
+	}
+}
+
 func labelledDeployment(name string, replicas int32, labelSet map[string]string) appsv1.Deployment {
 	return appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "ecosystem", Labels: labelSet},
@@ -56,31 +63,34 @@ func selectedLdapWorkloads() workloads.Workloads {
 	}
 }
 
+// preparingUpgrade is an upgrade whose rollout has not been handed to Flux yet.
+var preparingUpgrade = doguupgrade.Change{Kind: doguupgrade.Upgrade, Installed: "1.0.0", Target: "2.0.0"}
+
 type scaleDownMocks struct {
-	preparation *MockUpgradePreparation
-	selectors   *MockUpgradeScaleSelectors
-	discovery   *MockVolumeDiscovery
-	scaler      *MockWorkloadScaler
-	recorder    *MockEventRecorder
+	detector  *MockUpgradeDetector
+	selectors *MockUpgradeScaleSelectors
+	discovery *MockVolumeDiscovery
+	scaler    *MockWorkloadScaler
+	recorder  *MockEventRecorder
 }
 
 func newScaleDownMocks(t *testing.T) scaleDownMocks {
 	return scaleDownMocks{
-		preparation: NewMockUpgradePreparation(t),
-		selectors:   NewMockUpgradeScaleSelectors(t),
-		discovery:   NewMockVolumeDiscovery(t),
-		scaler:      NewMockWorkloadScaler(t),
-		recorder:    NewMockEventRecorder(t),
+		detector:  NewMockUpgradeDetector(t),
+		selectors: NewMockUpgradeScaleSelectors(t),
+		discovery: NewMockVolumeDiscovery(t),
+		scaler:    NewMockWorkloadScaler(t),
+		recorder:  NewMockEventRecorder(t),
 	}
 }
 
 func (m scaleDownMocks) step() *ScaleDownForUpgradeStep {
-	return NewScaleDownForUpgradeStep(m.preparation, m.selectors, m.discovery, m.scaler, m.recorder)
+	return NewScaleDownForUpgradeStep(m.detector, m.selectors, m.discovery, m.scaler, m.recorder)
 }
 
 // preparing lets the mocks prepare an upgrade of the dogu with the given selectors and workloads.
 func (m scaleDownMocks) preparing(dogu *doguv3.Dogu, selectors []labels.Selector, found workloads.Workloads) {
-	m.preparation.EXPECT().PreparingUpgrade(mock.Anything, dogu).Return(true, nil)
+	m.detector.EXPECT().Detect(mock.Anything, dogu).Return(preparingUpgrade, nil)
 	m.selectors.EXPECT().ScaleSelectors(mock.Anything, dogu).Return(selectors, nil)
 	m.discovery.EXPECT().Workloads(mock.Anything, "ecosystem", "ldap").Return(found, nil)
 }
@@ -94,7 +104,7 @@ func appSelector(t *testing.T, app string) []labels.Selector {
 
 func TestScaleDownForUpgradeStep_Run(t *testing.T) {
 	t.Run("does nothing for a paused dogu", func(t *testing.T) {
-		dogu := newSuspendForUpgradeTestDogu()
+		dogu := newScaleDownTestDogu()
 		dogu.Spec.PauseReconciliation = true
 
 		got := newScaleDownMocks(t).step().Run(t.Context(), dogu)
@@ -103,9 +113,9 @@ func TestScaleDownForUpgradeStep_Run(t *testing.T) {
 	})
 
 	t.Run("does nothing if no upgrade is prepared", func(t *testing.T) {
-		dogu := newSuspendForUpgradeTestDogu()
+		dogu := newScaleDownTestDogu()
 		mocks := newScaleDownMocks(t)
-		mocks.preparation.EXPECT().PreparingUpgrade(mock.Anything, dogu).Return(false, nil)
+		mocks.detector.EXPECT().Detect(mock.Anything, dogu).Return(doguupgrade.Change{}, nil)
 
 		got := mocks.step().Run(t.Context(), dogu)
 
@@ -113,9 +123,9 @@ func TestScaleDownForUpgradeStep_Run(t *testing.T) {
 	})
 
 	t.Run("does nothing without selectors", func(t *testing.T) {
-		dogu := newSuspendForUpgradeTestDogu()
+		dogu := newScaleDownTestDogu()
 		mocks := newScaleDownMocks(t)
-		mocks.preparation.EXPECT().PreparingUpgrade(mock.Anything, dogu).Return(true, nil)
+		mocks.detector.EXPECT().Detect(mock.Anything, dogu).Return(preparingUpgrade, nil)
 		mocks.selectors.EXPECT().ScaleSelectors(mock.Anything, dogu).Return(nil, nil)
 
 		got := mocks.step().Run(t.Context(), dogu)
@@ -124,7 +134,7 @@ func TestScaleDownForUpgradeStep_Run(t *testing.T) {
 	})
 
 	t.Run("does nothing if no Deployment or StatefulSet of the dogu is selected", func(t *testing.T) {
-		dogu := newSuspendForUpgradeTestDogu()
+		dogu := newScaleDownTestDogu()
 		mocks := newScaleDownMocks(t)
 		mocks.preparing(dogu, appSelector(t, "other"), ldapWorkloads())
 
@@ -134,7 +144,7 @@ func TestScaleDownForUpgradeStep_Run(t *testing.T) {
 	})
 
 	t.Run("scales the selected Deployments and StatefulSets of the dogu down and waits for them", func(t *testing.T) {
-		dogu := newSuspendForUpgradeTestDogu()
+		dogu := newScaleDownTestDogu()
 		mocks := newScaleDownMocks(t)
 		mocks.preparing(dogu, appSelector(t, "ldap"), ldapWorkloads())
 		mocks.scaler.EXPECT().ScaleDown(mock.Anything, scaleDownReleaseKey, selectedLdapWorkloads()).Return(workloads.ScalingDown, nil)
@@ -146,7 +156,7 @@ func TestScaleDownForUpgradeStep_Run(t *testing.T) {
 	})
 
 	t.Run("waits without event while the Pods of scaled down workloads remain", func(t *testing.T) {
-		dogu := newSuspendForUpgradeTestDogu()
+		dogu := newScaleDownTestDogu()
 		scaled := ldapWorkloads()
 		scaled.Deployments[0].Spec.Replicas = ptr.To[int32](0)
 		scaled.StatefulSets[0].Spec.Replicas = ptr.To[int32](0)
@@ -160,7 +170,7 @@ func TestScaleDownForUpgradeStep_Run(t *testing.T) {
 	})
 
 	t.Run("continues once the selected workloads are scaled down", func(t *testing.T) {
-		dogu := newSuspendForUpgradeTestDogu()
+		dogu := newScaleDownTestDogu()
 		scaled := ldapWorkloads()
 		scaled.Deployments[0].Spec.Replicas = ptr.To[int32](0)
 		scaled.StatefulSets[0].Spec.Replicas = ptr.To[int32](0)
@@ -175,7 +185,7 @@ func TestScaleDownForUpgradeStep_Run(t *testing.T) {
 
 	for _, state := range []workloads.ScaleState{workloads.WaitingForSuspension, workloads.WaitingForRelease} {
 		t.Run(fmt.Sprintf("waits without event for the suspended release in scale state %d", state), func(t *testing.T) {
-			dogu := newSuspendForUpgradeTestDogu()
+			dogu := newScaleDownTestDogu()
 			mocks := newScaleDownMocks(t)
 			mocks.preparing(dogu, appSelector(t, "ldap"), ldapWorkloads())
 			mocks.scaler.EXPECT().ScaleDown(mock.Anything, scaleDownReleaseKey, mock.Anything).Return(state, nil)
@@ -187,9 +197,9 @@ func TestScaleDownForUpgradeStep_Run(t *testing.T) {
 	}
 
 	t.Run("aborts before scaling if the upgrade descriptor is invalid", func(t *testing.T) {
-		dogu := newSuspendForUpgradeTestDogu()
+		dogu := newScaleDownTestDogu()
 		mocks := newScaleDownMocks(t)
-		mocks.preparation.EXPECT().PreparingUpgrade(mock.Anything, dogu).Return(true, nil)
+		mocks.detector.EXPECT().Detect(mock.Anything, dogu).Return(preparingUpgrade, nil)
 		mocks.selectors.EXPECT().ScaleSelectors(mock.Anything, dogu).Return(nil, fmt.Errorf("%w: broken", doguupgrade.ErrInvalidDescriptor))
 
 		got := mocks.step().Run(t.Context(), dogu)
@@ -201,15 +211,15 @@ func TestScaleDownForUpgradeStep_Run(t *testing.T) {
 		name  string
 		setup func(m scaleDownMocks, dogu *doguv3.Dogu)
 	}{
-		{name: "the upgrade preparation cannot be checked", setup: func(m scaleDownMocks, dogu *doguv3.Dogu) {
-			m.preparation.EXPECT().PreparingUpgrade(mock.Anything, dogu).Return(false, assert.AnError)
+		{name: "the version change cannot be detected", setup: func(m scaleDownMocks, dogu *doguv3.Dogu) {
+			m.detector.EXPECT().Detect(mock.Anything, dogu).Return(doguupgrade.Change{}, assert.AnError)
 		}},
 		{name: "the selectors cannot be read", setup: func(m scaleDownMocks, dogu *doguv3.Dogu) {
-			m.preparation.EXPECT().PreparingUpgrade(mock.Anything, dogu).Return(true, nil)
+			m.detector.EXPECT().Detect(mock.Anything, dogu).Return(preparingUpgrade, nil)
 			m.selectors.EXPECT().ScaleSelectors(mock.Anything, dogu).Return(nil, assert.AnError)
 		}},
 		{name: "the workloads cannot be discovered", setup: func(m scaleDownMocks, dogu *doguv3.Dogu) {
-			m.preparation.EXPECT().PreparingUpgrade(mock.Anything, dogu).Return(true, nil)
+			m.detector.EXPECT().Detect(mock.Anything, dogu).Return(preparingUpgrade, nil)
 			m.selectors.EXPECT().ScaleSelectors(mock.Anything, dogu).Return(appSelector(t, "ldap"), nil)
 			m.discovery.EXPECT().Workloads(mock.Anything, "ecosystem", "ldap").Return(workloads.Workloads{}, assert.AnError)
 		}},
@@ -220,7 +230,7 @@ func TestScaleDownForUpgradeStep_Run(t *testing.T) {
 	}
 	for _, tt := range errorTests {
 		t.Run("requeues if "+tt.name, func(t *testing.T) {
-			dogu := newSuspendForUpgradeTestDogu()
+			dogu := newScaleDownTestDogu()
 			mocks := newScaleDownMocks(t)
 			tt.setup(mocks, dogu)
 

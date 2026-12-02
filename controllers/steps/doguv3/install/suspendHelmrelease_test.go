@@ -3,13 +3,11 @@ package install
 import (
 	"context"
 	"errors"
-	"fmt"
 	"testing"
 
 	doguv3 "github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
 	stepsv3 "github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3"
-	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/pvc"
-	values3 "github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/values"
+	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/suspension"
 	flux "github.com/fluxcd/helm-controller/api/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -19,50 +17,36 @@ import (
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 func TestSuspendHelmReleaseStep_Run(t *testing.T) {
+	matching := suspension.Decision{Suspend: true, Reason: "SomeReason", Message: "some message"}
+
 	tests := []suspendHelmReleaseRunCase{
 		{
 			name:       "continue when HelmRelease does not exist",
 			wantResult: stepsv3.Continue(),
 		},
 		{
-			name:            "suspend for paused Dogu",
+			name:            "suspend for paused Dogu without asking predicates",
 			existingRelease: true,
 			doguPaused:      true,
 			wantResult:      stepsv3.Continue(),
 			wantSuspended:   true,
-			wantCondition:   doguv3.ReasonReconciliationPaused,
+			wantReason:      doguv3.ReasonReconciliationPaused,
+			wantMessage:     messageReconciliationPaused,
 		},
 		{
-			name:            "suspend for stopped Dogu",
+			name:            "suspend for stopped Dogu without asking predicates",
 			existingRelease: true,
 			doguStopped:     true,
 			wantResult:      stepsv3.Continue(),
 			wantSuspended:   true,
-			wantCondition:   doguv3.ReasonDoguStopped,
-		},
-		{
-			name:             "suspend for PVC resize",
-			existingRelease:  true,
-			resizeRelevant:   true,
-			resizeInProgress: true,
-			wantResult:       stepsv3.Continue(),
-			wantSuspended:    true,
-			wantCondition:    doguv3.ReasonPVCResizeInProgress,
-		},
-		{
-			name:             "resume when suspension reason has disappeared",
-			existingRelease:  true,
-			alreadySuspended: true,
-			resizeRelevant:   true,
-			wantResult:       stepsv3.Continue(),
-			wantCondition:    doguv3.ReasonNotSuspended,
+			wantReason:      doguv3.ReasonDoguStopped,
+			wantMessage:     messageDoguStopped,
 		},
 		{
 			name:             "update condition when already suspended for a Dogu pause",
@@ -71,70 +55,43 @@ func TestSuspendHelmReleaseStep_Run(t *testing.T) {
 			doguPaused:       true,
 			wantResult:       stepsv3.Continue(),
 			wantSuspended:    true,
-			wantCondition:    doguv3.ReasonReconciliationPaused,
+			wantReason:       doguv3.ReasonReconciliationPaused,
+			wantMessage:      messageReconciliationPaused,
 		},
 		{
-			name:             "continue when already suspended for PVC resize",
-			existingRelease:  true,
-			alreadySuspended: true,
-			resizeRelevant:   true,
-			resizeInProgress: true,
-			wantResult:       stepsv3.Continue(),
-			wantSuspended:    true,
-			wantCondition:    doguv3.ReasonPVCResizeInProgress,
-		},
-		{
-			name:             "stay suspended while PVC resize is in progress",
-			existingRelease:  true,
-			alreadySuspended: true,
-			resizeRelevant:   true,
-			checkResult:      pvc.CheckResult{InProgress: []client.ObjectKey{{Name: "data"}}},
-			wantResult:       stepsv3.Continue(),
-			wantSuspended:    true,
-			wantCondition:    doguv3.ReasonPVCResizeInProgress,
-		},
-		{
-			name:            "stay resumed while PVC resize is in progress",
+			name:            "suspend with the reason of the first matching predicate",
 			existingRelease: true,
-			resizeRelevant:  true,
-			checkResult:     pvc.CheckResult{InProgress: []client.ObjectKey{{Name: "data"}}},
-			wantResult:      stepsv3.Continue(),
-			wantCondition:   doguv3.ReasonNotSuspended,
-		},
-		{
-			name:            "suspend for outdated StatefulSet",
-			existingRelease: true,
-			resizeRelevant:  true,
-			checkResult:     pvc.CheckResult{OutdatedStatefulSets: []types.UID{"sts-uid"}},
+			decisions:       []suspension.Decision{{}, matching, {Suspend: true, Reason: "OtherReason"}},
 			wantResult:      stepsv3.Continue(),
 			wantSuspended:   true,
-			wantCondition:   doguv3.ReasonPVCResizeInProgress,
+			wantReason:      "SomeReason",
+			wantMessage:     "some message",
 		},
 		{
-			name:             "suspend while an upgrade is prepared",
-			existingRelease:  true,
-			preparingUpgrade: true,
-			wantResult:       stepsv3.Continue(),
-			wantSuspended:    true,
-			wantCondition:    ReasonUpgradeInProgress,
+			name:            "stay resumed when no predicate matches",
+			existingRelease: true,
+			decisions:       []suspension.Decision{{}, {}},
+			wantResult:      stepsv3.Continue(),
+			wantReason:      doguv3.ReasonNotSuspended,
+			wantMessage:     messageNotSuspended,
 		},
 		{
-			name:             "stay suspended while an upgrade is prepared",
+			name:            "stay resumed without predicates",
+			existingRelease: true,
+			wantResult:      stepsv3.Continue(),
+			wantReason:      doguv3.ReasonNotSuspended,
+			wantMessage:     messageNotSuspended,
+		},
+		{
+			name:             "leave the resume to the HelmRelease step when the suspension reason has disappeared",
 			existingRelease:  true,
 			alreadySuspended: true,
-			preparingUpgrade: true,
+			decisions:        []suspension.Decision{{}},
 			wantResult:       stepsv3.Continue(),
-			wantSuspended:    true,
-			wantCondition:    ReasonUpgradeInProgress,
-		},
-		{
-			name:             "suspend for stopped Dogu while an upgrade is prepared",
-			existingRelease:  true,
-			doguStopped:      true,
-			preparingUpgrade: true,
-			wantResult:       stepsv3.Continue(),
-			wantSuspended:    true,
-			wantCondition:    doguv3.ReasonDoguStopped,
+			// setting suspend to false is done automatically by the helm release step
+			wantSuspended: true,
+			wantReason:    doguv3.ReasonNotSuspended,
+			wantMessage:   messageNotSuspended,
 		},
 	}
 
@@ -151,13 +108,12 @@ type suspendHelmReleaseRunCase struct {
 	alreadySuspended bool
 	doguPaused       bool
 	doguStopped      bool
-	resizeInProgress bool
-	resizeRelevant   bool
-	preparingUpgrade bool
-	checkResult      pvc.CheckResult
-	wantResult       stepsv3.StepResult
-	wantSuspended    bool
-	wantCondition    string
+	// decisions of the configured predicates, in order
+	decisions     []suspension.Decision
+	wantResult    stepsv3.StepResult
+	wantSuspended bool
+	wantReason    string
+	wantMessage   string
 }
 
 func runSuspendHelmReleaseCase(t *testing.T, test suspendHelmReleaseRunCase) {
@@ -167,12 +123,7 @@ func runSuspendHelmReleaseCase(t *testing.T, test suspendHelmReleaseRunCase) {
 	dogu.Spec.Stopped = test.doguStopped
 
 	k8sClient := newSuspendRunTestClient(t, dogu, test.existingRelease, test.alreadySuspended)
-	chartService := newSuspendRunChartService(t, dogu, test)
-	assembler := values3.NewAssembler(k8sClient) // easier to use this here, that to mock the result
-	checker := newSuspendRunResizeChecker(t, test)
-	upgradePreparation := NewMockUpgradePreparation(t)
-	upgradePreparation.EXPECT().PreparingUpgrade(mock.Anything, dogu).Return(test.preparingUpgrade, nil).Maybe()
-	step := NewSuspendHelmReleaseStep(k8sClient, NewVolumeResizePlanner(chartService, assembler, checker, k8sClient, true), upgradePreparation, nil)
+	step := NewSuspendHelmReleaseStep(k8sClient, nil, WithSuspendPredicates(newSuspendRunPredicates(t, dogu, test)...))
 
 	result := step.Run(t.Context(), dogu)
 
@@ -180,8 +131,24 @@ func runSuspendHelmReleaseCase(t *testing.T, test suspendHelmReleaseRunCase) {
 	assertSuspendRunResult(t, k8sClient, dogu, test)
 }
 
+// newSuspendRunPredicates expects the predicates to be asked in order until the first one decides to suspend.
+func newSuspendRunPredicates(t *testing.T, dogu *doguv3.Dogu, test suspendHelmReleaseRunCase) []suspendPredicate {
+	t.Helper()
+	asked := test.existingRelease && !test.doguPaused && !test.doguStopped
+	predicates := make([]suspendPredicate, 0, len(test.decisions))
+	for _, decision := range test.decisions {
+		predicate := newMockSuspendPredicate(t)
+		if asked {
+			predicate.EXPECT().ShouldSuspend(mock.Anything, dogu).Return(decision, nil)
+			asked = !decision.Suspend
+		}
+		predicates = append(predicates, predicate)
+	}
+	return predicates
+}
+
 func newSuspendRunTestClient(t *testing.T, dogu *doguv3.Dogu, existingRelease, alreadySuspended bool) client.Client {
-	objects := []client.Object{dogu, newGlobalConfigForSuspendTest(dogu.Namespace)}
+	objects := []client.Object{dogu}
 	if existingRelease {
 		objects = append(objects, &flux.HelmRelease{
 			Name: dogu.Spec.Name, Namespace: dogu.Namespace,
@@ -189,32 +156,6 @@ func newSuspendRunTestClient(t *testing.T, dogu *doguv3.Dogu, existingRelease, a
 		})
 	}
 	return newSuspendTestClient(t, objects...)
-}
-
-func newSuspendRunChartService(t *testing.T, dogu *doguv3.Dogu, test suspendHelmReleaseRunCase) *mockChartService {
-	chartService := newMockChartService(t)
-	// without a release, if the dogu is stopped or paused, or while an upgrade is prepared, we need not call the chart service
-	if !test.existingRelease || test.doguStopped || test.doguPaused || test.preparingUpgrade {
-		return chartService
-	}
-	chartService.EXPECT().DoguMetaValues(mock.Anything, dogu).Return(nil, false, nil)
-	chartService.EXPECT().RuntimePatchTemplate(mock.Anything, dogu).Return(nil, false, nil)
-	if !test.doguPaused && !test.doguStopped {
-		chartService.EXPECT().Render(mock.Anything, dogu, mock.Anything).Return(nil, nil)
-	}
-	return chartService
-}
-
-func newSuspendRunResizeChecker(t *testing.T, test suspendHelmReleaseRunCase) ResizeChecker {
-	checker := NewMockResizeChecker(t)
-	if test.resizeRelevant {
-		checkResult := test.checkResult
-		if test.resizeInProgress {
-			checkResult = pvc.CheckResult{ResizeRequests: []pvc.ResizeRequest{{PVC: client.ObjectKey{Name: "data"}}}}
-		}
-		checker.EXPECT().Check(mock.Anything, mock.Anything, mock.Anything).Return(checkResult, nil)
-	}
-	return checker
 }
 
 func assertSuspendRunResult(t *testing.T, k8sClient client.Client, dogu *doguv3.Dogu, test suspendHelmReleaseRunCase) {
@@ -226,36 +167,48 @@ func assertSuspendRunResult(t *testing.T, k8sClient client.Client, dogu *doguv3.
 		return
 	}
 	require.NoError(t, err)
-	if test.wantSuspended {
-		// setting suspend to false is done automatically by the helm release step
-		assert.True(t, release.Spec.Suspend)
+	assert.Equal(t, test.wantSuspended, release.Spec.Suspend)
+	status := metav1.ConditionFalse
+	if test.wantReason != doguv3.ReasonNotSuspended {
+		status = metav1.ConditionTrue
 	}
-	if !test.wantSuspended && !test.alreadySuspended {
-		assert.False(t, release.Spec.Suspend)
-	}
-	if test.wantCondition != "" {
-		assertSuspendTestCondition(t, k8sClient, dogu, test.wantCondition)
-	}
+	assertSuspendTestConditionWithStatus(t, k8sClient, dogu, test.wantReason, status, test.wantMessage)
+}
+
+func TestSuspendHelmReleaseStep_RunWithConditionOnSuspendOnly(t *testing.T) {
+	t.Run("leaves the condition of another instance untouched without a reason to suspend", func(t *testing.T) {
+		dogu := newSuspendTestDogu()
+		dogu.Status.Conditions = []metav1.Condition{{Type: doguv3.ConditionSuspended, Status: metav1.ConditionTrue, Reason: "OtherReason", Message: "other message", ObservedGeneration: dogu.Generation}}
+		k8sClient := newSuspendRunTestClient(t, dogu, true, true)
+		notMatching := newMockSuspendPredicate(t)
+		notMatching.EXPECT().ShouldSuspend(mock.Anything, dogu).Return(suspension.Decision{}, nil)
+
+		result := NewSuspendHelmReleaseStep(k8sClient, nil, WithSuspendPredicates(notMatching), WithConditionOnSuspendOnly()).Run(t.Context(), dogu)
+
+		assert.Equal(t, stepsv3.Continue(), result)
+		assertSuspendTestReleaseSuspended(t, k8sClient, dogu, true)
+		assertSuspendTestConditionWithStatus(t, k8sClient, dogu, "OtherReason", metav1.ConditionTrue, "other message")
+	})
+
+	t.Run("suspends and sets the condition for a matching predicate", func(t *testing.T) {
+		dogu := newSuspendTestDogu()
+		k8sClient := newSuspendRunTestClient(t, dogu, true, false)
+		matching := newMockSuspendPredicate(t)
+		matching.EXPECT().ShouldSuspend(mock.Anything, dogu).Return(suspension.Decision{Suspend: true, Reason: "SomeReason", Message: "some message"}, nil)
+
+		result := NewSuspendHelmReleaseStep(k8sClient, nil, WithSuspendPredicates(matching), WithConditionOnSuspendOnly()).Run(t.Context(), dogu)
+
+		assert.Equal(t, stepsv3.Continue(), result)
+		assertSuspendTestReleaseSuspended(t, k8sClient, dogu, true)
+		assertSuspendTestConditionWithStatus(t, k8sClient, dogu, "SomeReason", metav1.ConditionTrue, "some message")
+	})
 }
 
 func TestSuspendHelmReleaseStep_RunErrors(t *testing.T) {
-	t.Run("requeue when the upgrade preparation cannot be checked", func(t *testing.T) {
-		dogu := newSuspendTestDogu()
-		k8sClient := newSuspendTestClient(t, &flux.HelmRelease{Name: dogu.Spec.Name, Namespace: dogu.Namespace})
-		upgradePreparation := NewMockUpgradePreparation(t)
-		upgradePreparation.EXPECT().PreparingUpgrade(mock.Anything, dogu).Return(false, assert.AnError)
-
-		result := NewSuspendHelmReleaseStep(k8sClient, nil, upgradePreparation, nil).Run(t.Context(), dogu)
-
-		require.ErrorIs(t, result.Err, assert.AnError)
-		assert.Equal(t, doguv3.ReasonInstalling, result.ReadyReason)
-	})
-
 	t.Run("requeue when reading HelmRelease fails", func(t *testing.T) {
 		dogu := newSuspendTestDogu()
 		k8sClient := fake.NewClientBuilder().
 			WithScheme(newSuspendTestScheme(t)).
-			WithObjects(newGlobalConfigForSuspendTest(dogu.Namespace)).
 			WithInterceptorFuncs(interceptor.Funcs{
 				Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
 					return errors.New("get failed")
@@ -263,53 +216,39 @@ func TestSuspendHelmReleaseStep_RunErrors(t *testing.T) {
 			}).
 			Build()
 
-		step := NewSuspendHelmReleaseStep(k8sClient, nil, nil, nil)
+		step := NewSuspendHelmReleaseStep(k8sClient, nil)
 		result := step.Run(t.Context(), dogu)
 
 		require.Error(t, result.Err)
 		assert.Equal(t, doguv3.ReasonInstalling, result.ReadyReason)
 	})
 
-	t.Run("requeue when assembling values fails", func(t *testing.T) {
+	t.Run("requeue when a predicate fails", func(t *testing.T) {
 		dogu := newSuspendTestDogu()
-		k8sClient := newSuspendTestClient(t,
-			newGlobalConfigForSuspendTest(dogu.Namespace),
-			&flux.HelmRelease{Name: dogu.Spec.Name, Namespace: dogu.Namespace},
-		)
-		chartService := newMockChartService(t)
-		chartService.EXPECT().DoguMetaValues(mock.Anything, dogu).Return(nil, false, errors.New("metadata failed"))
+		k8sClient := newSuspendRunTestClient(t, dogu, true, false)
+		failing := newMockSuspendPredicate(t)
+		failing.EXPECT().ShouldSuspend(mock.Anything, dogu).Return(suspension.Decision{}, errors.New("predicate failed"))
+		notAsked := newMockSuspendPredicate(t)
 
-		result := NewSuspendHelmReleaseStep(k8sClient, NewVolumeResizePlanner(chartService, nil, NewMockResizeChecker(t), k8sClient, true), noUpgradePreparation(t), nil).Run(t.Context(), dogu)
+		result := NewSuspendHelmReleaseStep(k8sClient, nil, WithSuspendPredicates(failing, notAsked)).Run(t.Context(), dogu)
 
-		require.Error(t, result.Err)
+		require.ErrorContains(t, result.Err, "failed to decide on suspending HelmRelease: predicate failed")
 		assert.Equal(t, doguv3.ReasonInstalling, result.ReadyReason)
+		assertSuspendTestReleaseSuspended(t, k8sClient, dogu, false)
 	})
+}
 
-	t.Run("requeue when checking PVC resize fails", func(t *testing.T) {
-		dogu := newSuspendTestDogu()
-		k8sClient := newSuspendTestClient(t,
-			newGlobalConfigForSuspendTest(dogu.Namespace),
-			&flux.HelmRelease{ObjectMeta: metav1.ObjectMeta{Name: dogu.Spec.Name, Namespace: dogu.Namespace}},
-		)
-		assembler := values3.NewAssembler(k8sClient) // easier to use this here, that to mock the result
-		chartService := newMockChartService(t)
-		chartService.EXPECT().DoguMetaValues(mock.Anything, dogu).Return(nil, false, nil)
-		chartService.EXPECT().RuntimePatchTemplate(mock.Anything, dogu).Return(nil, false, nil)
-		chartService.EXPECT().Render(mock.Anything, dogu, mock.Anything).Return(nil, nil)
-		checker := NewMockResizeChecker(t)
-		checker.EXPECT().Check(mock.Anything, mock.Anything, mock.Anything).Return(pvc.CheckResult{}, fmt.Errorf("resize check failed"))
-
-		result := NewSuspendHelmReleaseStep(k8sClient, NewVolumeResizePlanner(chartService, assembler, checker, k8sClient, true), noUpgradePreparation(t), nil).Run(t.Context(), dogu)
-
-		require.Error(t, result.Err)
-		assert.Equal(t, doguv3.ReasonInstalling, result.ReadyReason)
-	})
+func assertSuspendTestReleaseSuspended(t *testing.T, k8sClient client.Client, dogu *doguv3.Dogu, suspended bool) {
+	t.Helper()
+	release := &flux.HelmRelease{}
+	require.NoError(t, k8sClient.Get(t.Context(), client.ObjectKey{Namespace: dogu.Namespace, Name: dogu.Spec.Name}, release))
+	assert.Equal(t, suspended, release.Spec.Suspend)
 }
 
 func TestSuspendHelmReleaseStep_existingHelmRelease(t *testing.T) {
 	t.Run("returns nil when HelmRelease is not found", func(t *testing.T) {
 		dogu := newSuspendTestDogu()
-		step := NewSuspendHelmReleaseStep(newSuspendTestClient(t), nil, nil, nil)
+		step := NewSuspendHelmReleaseStep(newSuspendTestClient(t), nil)
 
 		release, err := step.existingHelmRelease(t.Context(), dogu)
 
@@ -320,7 +259,7 @@ func TestSuspendHelmReleaseStep_existingHelmRelease(t *testing.T) {
 	t.Run("returns the existing HelmRelease", func(t *testing.T) {
 		dogu := newSuspendTestDogu()
 		expected := &flux.HelmRelease{Name: dogu.Spec.Name, Namespace: dogu.Namespace}
-		step := NewSuspendHelmReleaseStep(newSuspendTestClient(t, expected), nil, nil, nil)
+		step := NewSuspendHelmReleaseStep(newSuspendTestClient(t, expected), nil)
 
 		release, err := step.existingHelmRelease(t.Context(), dogu)
 
@@ -338,7 +277,7 @@ func TestSuspendHelmReleaseStep_existingHelmRelease(t *testing.T) {
 				},
 			}).
 			Build()
-		step := NewSuspendHelmReleaseStep(clientWithError, nil, nil, nil)
+		step := NewSuspendHelmReleaseStep(clientWithError, nil)
 
 		release, err := step.existingHelmRelease(t.Context(), dogu)
 
@@ -365,7 +304,7 @@ func TestSuspendHelmReleaseStep_ChangeSuspendValueOfHelmRelease(t *testing.T) {
 					Spec: flux.HelmReleaseSpec{Suspend: test.initial},
 				}
 				k8sClient := newSuspendTestClient(t, release)
-				step := NewSuspendHelmReleaseStep(k8sClient, nil, nil, nil)
+				step := NewSuspendHelmReleaseStep(k8sClient, nil)
 
 				err := step.setSuspendValueOfHelmRelease(t.Context(), release, test.desired)
 
@@ -392,7 +331,7 @@ func TestSuspendHelmReleaseStep_ChangeSuspendValueOfHelmRelease(t *testing.T) {
 				},
 			}).
 			Build()
-		step := NewSuspendHelmReleaseStep(clientWithError, nil, nil, nil)
+		step := NewSuspendHelmReleaseStep(clientWithError, nil)
 
 		err := step.setSuspendValueOfHelmRelease(t.Context(), &flux.HelmRelease{
 			Name: dogu.Spec.Name, Namespace: dogu.Namespace,
@@ -400,70 +339,6 @@ func TestSuspendHelmReleaseStep_ChangeSuspendValueOfHelmRelease(t *testing.T) {
 
 		require.ErrorContains(t, err, "failed to suspend HelmRelease")
 	})
-}
-
-func TestSuspendHelmReleaseStep_expectedState(t *testing.T) {
-	tests := []struct {
-		name            string
-		checkResult     pvc.CheckResult
-		noCheckExpected bool
-		checkError      error
-		renderError     error
-		wantReason      string
-		wantMessage     string
-		wantErrorText   string
-	}{
-		{
-			name:        "PVC resize in progress",
-			checkResult: pvc.CheckResult{ResizeRequests: []pvc.ResizeRequest{{PVC: client.ObjectKey{Name: "data"}}}},
-			wantReason:  doguv3.ReasonPVCResizeInProgress,
-			wantMessage: messagePVCResizeInProgress,
-		},
-		{
-			name:        "no suspension reason",
-			wantReason:  doguv3.ReasonNotSuspended,
-			wantMessage: messageNotSuspended,
-		},
-		{
-			name:            "chart rendering fails",
-			noCheckExpected: true,
-			renderError:     errors.New("render failed"),
-			wantErrorText:   "failed to render chart",
-		},
-		{
-			name:          "PVC resize check fails",
-			checkError:    errors.New("check failed"),
-			wantErrorText: "failed to check PVC resize requirements",
-		},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			dogu := newSuspendTestDogu()
-
-			chartService := newMockChartService(t)
-			chartService.EXPECT().DoguMetaValues(mock.Anything, dogu).Return(nil, false, nil)
-			chartService.EXPECT().RuntimePatchTemplate(mock.Anything, dogu).Return(nil, false, nil)
-			chartService.EXPECT().Render(mock.Anything, dogu, map[string]any{}).Return(nil, test.renderError)
-			assembler := newMockValueAssembler(t)
-			assembler.EXPECT().Assemble(mock.Anything, dogu, []byte(nil), []byte(nil)).Return(map[string]any{}, nil)
-			checker := NewMockResizeChecker(t)
-			if !test.noCheckExpected {
-				checker.EXPECT().Check(mock.Anything, dogu.Namespace, mock.Anything).Return(test.checkResult, test.checkError)
-			}
-			step := NewSuspendHelmReleaseStep(nil, NewVolumeResizePlanner(chartService, assembler, checker, nil, true), noUpgradePreparation(t), nil)
-
-			targetState, err := step.expectedState(t.Context(), dogu)
-
-			if test.wantErrorText != "" {
-				require.ErrorContains(t, err, test.wantErrorText)
-				return
-			}
-			require.NoError(t, err)
-			assert.Equal(t, test.wantReason, targetState.reason)
-			assert.Equal(t, test.wantMessage, targetState.message)
-		})
-	}
 }
 
 func TestSuspendHelmReleaseStep_setSuspendedConditionOnDoguCR(t *testing.T) {
@@ -491,7 +366,7 @@ func TestSuspendHelmReleaseStep_setSuspendedConditionOnDoguCR(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			dogu := newSuspendTestDogu()
 			k8sClient := newSuspendTestClient(t, dogu)
-			step := NewSuspendHelmReleaseStep(k8sClient, nil, nil, nil)
+			step := NewSuspendHelmReleaseStep(k8sClient, nil)
 			targetState := desiredState{
 				suspendHelmRelease: test.status == metav1.ConditionTrue,
 				reason:             test.reason,
@@ -517,7 +392,7 @@ func TestSuspendHelmReleaseStep_setSuspendedConditionOnDoguCR(t *testing.T) {
 				},
 			}).
 			Build()
-		step := NewSuspendHelmReleaseStep(k8sClient, nil, nil, nil)
+		step := NewSuspendHelmReleaseStep(k8sClient, nil)
 
 		err := step.setSuspendedConditionOnDoguCR(t.Context(), dogu, desiredState{suspendHelmRelease: true, reason: doguv3.ReasonDoguStopped, message: messageDoguStopped})
 
@@ -532,13 +407,6 @@ func newSuspendTestDogu() *doguv3.Dogu {
 			Name:          "my-dogu",
 			DoguNamespace: "dogu-space",
 		},
-	}
-}
-
-func newGlobalConfigForSuspendTest(namespace string) *corev1.ConfigMap {
-	return &corev1.ConfigMap{
-		Namespace: namespace, Name: "global-config",
-		Data: map[string]string{"config.yaml": "{}"},
 	}
 }
 
@@ -560,24 +428,6 @@ func newSuspendTestClient(t *testing.T, objects ...client.Object) client.Client 
 		Build()
 }
 
-func assertSuspendTestCondition(t *testing.T, k8sClient client.Client, dogu *doguv3.Dogu, reason string) {
-	t.Helper()
-	status := metav1.ConditionTrue
-	message := messageDoguStopped
-	switch reason {
-	case doguv3.ReasonReconciliationPaused:
-		message = messageReconciliationPaused
-	case doguv3.ReasonPVCResizeInProgress:
-		message = messagePVCResizeInProgress
-	case ReasonUpgradeInProgress:
-		message = messageUpgradeInProgress
-	case doguv3.ReasonNotSuspended:
-		status = metav1.ConditionFalse
-		message = messageNotSuspended
-	}
-	assertSuspendTestConditionWithStatus(t, k8sClient, dogu, reason, status, message)
-}
-
 func assertSuspendTestConditionWithStatus(t *testing.T, k8sClient client.Client, dogu *doguv3.Dogu, reason string, status metav1.ConditionStatus, message string) {
 	t.Helper()
 	updated := &doguv3.Dogu{}
@@ -588,12 +438,4 @@ func assertSuspendTestConditionWithStatus(t *testing.T, k8sClient client.Client,
 	assert.Equal(t, reason, condition.Reason)
 	assert.Equal(t, message, condition.Message)
 	assert.Equal(t, dogu.Generation, condition.ObservedGeneration)
-}
-
-// noUpgradePreparation returns an UpgradePreparation for a dogu without prepared upgrade.
-func noUpgradePreparation(t *testing.T) *MockUpgradePreparation {
-	t.Helper()
-	upgradePreparation := NewMockUpgradePreparation(t)
-	upgradePreparation.EXPECT().PreparingUpgrade(mock.Anything, mock.Anything).Return(false, nil).Maybe()
-	return upgradePreparation
 }

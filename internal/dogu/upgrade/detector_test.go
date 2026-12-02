@@ -12,7 +12,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
-	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 const testNamespace = "ecosystem"
@@ -63,6 +62,26 @@ func TestDetector_Detect(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, Change{Kind: Upgrade, Installed: "1.5.0", Target: "2.0.0"}, change)
+	})
+
+	t.Run("upgrade is requested once the HelmRelease carries the target version", func(t *testing.T) {
+		release := helmRelease(snapshot(1, "1.5.0", "deployed"))
+		release.Labels = map[string]string{v3beta1.DoguLabelVersion: "2.0.0"}
+
+		change, err := detect(t, testDogu("2.0.0"), release)
+
+		require.NoError(t, err)
+		assert.Equal(t, Change{Kind: Upgrade, Installed: "1.5.0", Target: "2.0.0", Requested: true}, change)
+	})
+
+	t.Run("upgrade is not requested while the HelmRelease carries the installed version", func(t *testing.T) {
+		release := helmRelease(snapshot(1, "1.5.0", "deployed"))
+		release.Labels = map[string]string{v3beta1.DoguLabelVersion: "1.5.0"}
+
+		change, err := detect(t, testDogu("2.0.0"), release)
+
+		require.NoError(t, err)
+		assert.False(t, change.Requested)
 	})
 
 	t.Run("older requested version than the deployed chart version is a downgrade", func(t *testing.T) {
@@ -128,19 +147,19 @@ func TestDetector_Detect(t *testing.T) {
 		assert.Equal(t, Change{Kind: NoChange, Installed: "two", Target: "two"}, change)
 	})
 
-	rolloutTests := []struct {
-		name               string
-		label              string
-		history            *fluxhelm.Snapshot
-		wantRolloutStarted bool
+	requestedTests := []struct {
+		name          string
+		label         string
+		history       *fluxhelm.Snapshot
+		wantRequested bool
 	}{
-		{name: "HelmRelease labelled with the target version", label: "2.0.0", history: snapshot(1, "1.5.0", "deployed"), wantRolloutStarted: true},
-		{name: "HelmRelease labelled with the target version but without deployed revision", label: "2.0.0", history: snapshot(1, "2.0.0", "failed"), wantRolloutStarted: true},
-		{name: "HelmRelease labelled with the installed version", label: "1.5.0", history: snapshot(1, "1.5.0", "deployed"), wantRolloutStarted: false},
-		{name: "HelmRelease without version label", label: "", history: snapshot(1, "1.5.0", "deployed"), wantRolloutStarted: false},
+		{name: "HelmRelease labelled with the target version", label: "2.0.0", history: snapshot(1, "1.5.0", "deployed"), wantRequested: true},
+		{name: "HelmRelease labelled with the target version but without deployed revision", label: "2.0.0", history: snapshot(1, "2.0.0", "failed"), wantRequested: true},
+		{name: "HelmRelease labelled with the installed version", label: "1.5.0", history: snapshot(1, "1.5.0", "deployed"), wantRequested: false},
+		{name: "HelmRelease without version label", label: "", history: snapshot(1, "1.5.0", "deployed"), wantRequested: false},
 	}
-	for _, tt := range rolloutTests {
-		t.Run(fmt.Sprintf("rollout started is %t for %s", tt.wantRolloutStarted, tt.name), func(t *testing.T) {
+	for _, tt := range requestedTests {
+		t.Run(fmt.Sprintf("requested is %t for %s", tt.wantRequested, tt.name), func(t *testing.T) {
 			release := helmRelease(tt.history)
 			if tt.label != "" {
 				release.Labels = map[string]string{v3beta1.DoguLabelVersion: tt.label}
@@ -149,58 +168,43 @@ func TestDetector_Detect(t *testing.T) {
 			change, err := detect(t, testDogu("2.0.0"), release)
 
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantRolloutStarted, change.RolloutStarted)
+			assert.Equal(t, tt.wantRequested, change.Requested)
 		})
 	}
 }
 
-func TestDetector_PreparingUpgrade(t *testing.T) {
+func TestDetector_DetectSuspended(t *testing.T) {
+	for _, suspend := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reports the suspension of the HelmRelease (suspended: %t)", suspend), func(t *testing.T) {
+			release := helmRelease(snapshot(1, "1.5.0", "deployed"))
+			release.Spec.Suspend = suspend
+
+			change, err := detect(t, testDogu("2.0.0"), release)
+
+			require.NoError(t, err)
+			assert.Equal(t, suspend, change.Suspended)
+		})
+	}
+}
+
+func TestChange_Preparing(t *testing.T) {
 	tests := []struct {
 		name          string
-		target        string
-		deployed      string
-		label         string
-		suspend       bool
+		change        Change
 		wantPreparing bool
 	}{
-		{name: "unchanged version is not prepared", target: "2.0.0", deployed: "2.0.0", label: "2.0.0", wantPreparing: false},
-		{name: "downgrade is not prepared", target: "1.5.0", deployed: "2.0.0", label: "2.0.0", wantPreparing: false},
-		{name: "invalid version is not prepared", target: "two", deployed: "1.5.0", label: "1.5.0", wantPreparing: false},
-		{name: "upgrade without started rollout is prepared", target: "2.0.0", deployed: "1.5.0", label: "1.5.0", wantPreparing: true},
-		{name: "upgrade without started rollout of a suspended release is prepared", target: "2.0.0", deployed: "1.5.0", label: "1.5.0", suspend: true, wantPreparing: true},
-		{name: "upgrade with started rollout of a suspended release is prepared", target: "2.0.0", deployed: "1.5.0", label: "2.0.0", suspend: true, wantPreparing: true},
-		{name: "upgrade with started rollout of a resumed release is not prepared", target: "2.0.0", deployed: "1.5.0", label: "2.0.0", wantPreparing: false},
+		{name: "no change is not prepared", change: Change{Kind: NoChange}, wantPreparing: false},
+		{name: "downgrade is not prepared", change: Change{Kind: Downgrade}, wantPreparing: false},
+		{name: "invalid version is not prepared", change: Change{Kind: InvalidVersion}, wantPreparing: false},
+		{name: "upgrade without started rollout is prepared", change: Change{Kind: Upgrade}, wantPreparing: true},
+		{name: "upgrade without started rollout of a suspended release is prepared", change: Change{Kind: Upgrade, Suspended: true}, wantPreparing: true},
+		{name: "upgrade with started rollout of a suspended release is prepared", change: Change{Kind: Upgrade, Requested: true, Suspended: true}, wantPreparing: true},
+		{name: "upgrade with started rollout of a resumed release is not prepared", change: Change{Kind: Upgrade, Requested: true}, wantPreparing: false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			release := helmRelease(snapshot(1, tt.deployed, "deployed"))
-			release.Labels = map[string]string{v3beta1.DoguLabelVersion: tt.label}
-			release.Spec.Suspend = tt.suspend
-
-			preparing, err := detector(t, release).PreparingUpgrade(context.Background(), testDogu(tt.target))
-
-			require.NoError(t, err)
-			assert.Equal(t, tt.wantPreparing, preparing)
+			assert.Equal(t, tt.wantPreparing, tt.change.Preparing())
 		})
 	}
-
-	t.Run("dogu without HelmRelease is not prepared", func(t *testing.T) {
-		preparing, err := detector(t).PreparingUpgrade(context.Background(), testDogu("2.0.0"))
-
-		require.NoError(t, err)
-		assert.False(t, preparing)
-	})
-
-	t.Run("failing HelmRelease read is returned", func(t *testing.T) {
-		failingClient := fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
-			Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
-				return assert.AnError
-			},
-		}).Build()
-
-		_, err := NewDetector(failingClient).PreparingUpgrade(context.Background(), testDogu("2.0.0"))
-
-		assert.ErrorIs(t, err, assert.AnError)
-	})
 }

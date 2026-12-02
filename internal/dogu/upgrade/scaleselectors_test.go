@@ -33,8 +33,8 @@ var nexusUpgrade = Change{Kind: Upgrade, Installed: "1.8.0", Target: "2.0.0"}
 // scaleSelectorReader returns a ScaleSelectorReader that detects the change and reads the descriptor for the dogu.
 func scaleSelectorReader(t *testing.T, dogu *v3beta1.Dogu, change Change, descriptor string, found bool) *ScaleSelectorReader {
 	t.Helper()
-	charts := NewMockUpgradeDescriptorReader(t)
-	charts.EXPECT().UpgradeDescriptor(context.Background(), dogu).Return([]byte(descriptor), found, nil)
+	charts := newMockDoguUpgradesReader(t)
+	charts.EXPECT().DoguUpgrades(context.Background(), dogu).Return([]byte(descriptor), found, nil)
 	return NewScaleSelectorReader(detectorReturning(t, dogu, change), charts)
 }
 
@@ -122,8 +122,8 @@ func TestScaleSelectorReader_ScaleSelectors(t *testing.T) {
 
 	t.Run("returns a failing chart read without invalid descriptor", func(t *testing.T) {
 		dogu := testDogu("2.0.0")
-		charts := NewMockUpgradeDescriptorReader(t)
-		charts.EXPECT().UpgradeDescriptor(context.Background(), dogu).Return(nil, false, assert.AnError)
+		charts := newMockDoguUpgradesReader(t)
+		charts.EXPECT().DoguUpgrades(context.Background(), dogu).Return(nil, false, assert.AnError)
 
 		_, err := NewScaleSelectorReader(detectorReturning(t, dogu, nexusUpgrade), charts).ScaleSelectors(context.Background(), dogu)
 
@@ -136,7 +136,7 @@ func TestScaleSelectorReader_ScaleSelectors(t *testing.T) {
 		detector := NewMockChangeDetector(t)
 		detector.EXPECT().Detect(context.Background(), dogu).Return(Change{}, assert.AnError)
 
-		_, err := NewScaleSelectorReader(detector, NewMockUpgradeDescriptorReader(t)).ScaleSelectors(context.Background(), dogu)
+		_, err := NewScaleSelectorReader(detector, newMockDoguUpgradesReader(t)).ScaleSelectors(context.Background(), dogu)
 
 		assert.ErrorIs(t, err, assert.AnError)
 	})

@@ -51,6 +51,30 @@ func TestValidator_Validate(t *testing.T) {
 		}, result)
 	})
 
+	t.Run("upgrade already requested by the HelmRelease is valid without asking the dogu registry again", func(t *testing.T) {
+		release := deployed("1.8.0")
+		release.Labels = map[string]string{v3beta1.DoguLabelVersion: "2.0.0"}
+
+		result, err := validator(t, NewMockDoguRegistryReader(t), release).Validate(context.Background(), testDogu("2.0.0"), false)
+
+		require.NoError(t, err)
+		assert.Equal(t, Result{
+			Change:  Change{Kind: Upgrade, Installed: "1.8.0", Target: "2.0.0", Requested: true},
+			Verdict: Valid,
+			Message: "Upgrade from version 1.8.0 to 2.0.0 is valid",
+		}, result)
+	})
+
+	t.Run("upgrade of a dev chart already requested by the HelmRelease stays skipped", func(t *testing.T) {
+		release := deployed("1.8.0")
+		release.Labels = map[string]string{v3beta1.DoguLabelVersion: "2.0.0"}
+
+		result, err := validator(t, NewMockDoguRegistryReader(t), release).Validate(context.Background(), testDogu("2.0.0"), true)
+
+		require.NoError(t, err)
+		assert.Equal(t, Skipped, result.Verdict)
+	})
+
 	t.Run("dogu without version change is unchanged", func(t *testing.T) {
 		result, err := validator(t, NewMockDoguRegistryReader(t), deployed("2.0.0")).Validate(context.Background(), testDogu("2.0.0"), false)
 
@@ -199,63 +223,9 @@ func TestValidator_Validate(t *testing.T) {
 		assert.NotErrorIs(t, err, ErrDescriptorUnavailable)
 	})
 
-	t.Run("stopped dogu", func(t *testing.T) {
-		for _, devChart := range []bool{false, true} {
-			t.Run(fmt.Sprintf("upgrade without started rollout is refused without asking the dogu registry (dev chart: %t)", devChart), func(t *testing.T) {
-				dogu := stoppedDogu("2.0.0")
-				change := Change{Kind: Upgrade, Installed: "1.5.0", Target: "2.0.0"}
-
-				result, err := NewValidator(detectorReturning(t, dogu, change), NewMockDoguRegistryReader(t)).Validate(context.Background(), dogu, devChart)
-
-				require.NoError(t, err)
-				assert.Equal(t, Result{
-					Change:  change,
-					Verdict: Refused,
-					Cause:   CauseDoguStopped,
-					Message: "Upgrade from version 1.5.0 to 2.0.0 is not allowed while the dogu is stopped",
-				}, result)
-			})
-		}
-
-		t.Run("upgrade with started rollout is validated", func(t *testing.T) {
-			dogu := stoppedDogu("2.0.0")
-			change := Change{Kind: Upgrade, Installed: "1.8.0", Target: "2.0.0", RolloutStarted: true}
-			registry := NewMockDoguRegistryReader(t)
-			registry.EXPECT().Get(context.Background(), targetIdentifier).Return(&doguv3.Dogu{Upgrades: adrDescriptor}, nil)
-
-			result, err := NewValidator(detectorReturning(t, dogu, change), registry).Validate(context.Background(), dogu, false)
-
-			require.NoError(t, err)
-			assert.Equal(t, Valid, result.Verdict)
-			assert.Equal(t, NoCause, result.Cause)
-		})
-
-		notAnUpgradeTests := []struct {
-			name        string
-			change      Change
-			wantVerdict Verdict
-			wantCause   Cause
-		}{
-			{name: "unchanged version", change: Change{Kind: NoChange, Installed: "2.0.0", Target: "2.0.0", RolloutStarted: true}, wantVerdict: Unchanged, wantCause: NoCause},
-			{name: "downgrade", change: Change{Kind: Downgrade, Installed: "2.0.0", Target: "1.5.0"}, wantVerdict: Refused, wantCause: CauseDowngrade},
-			{name: "invalid version", change: Change{Kind: InvalidVersion, Installed: "1.5.0", Target: "two"}, wantVerdict: Refused, wantCause: CauseInvalidVersion},
-		}
-
-		for _, tt := range notAnUpgradeTests {
-			t.Run(tt.name+" is not refused because the dogu is stopped", func(t *testing.T) {
-				dogu := stoppedDogu(tt.change.Target)
-
-				result, err := NewValidator(detectorReturning(t, dogu, tt.change), NewMockDoguRegistryReader(t)).Validate(context.Background(), dogu, false)
-
-				require.NoError(t, err)
-				assert.Equal(t, tt.wantVerdict, result.Verdict)
-				assert.Equal(t, tt.wantCause, result.Cause)
-			})
-		}
-	})
-
-	t.Run("upgrade of a running dogu without started rollout is validated", func(t *testing.T) {
-		dogu := testDogu("2.0.0")
+	// A stopped dogu accepts the upgrade; it is rolled out once the dogu is started again.
+	t.Run("upgrade of a stopped dogu is validated like any other upgrade", func(t *testing.T) {
+		dogu := stoppedDogu("2.0.0")
 		change := Change{Kind: Upgrade, Installed: "1.8.0", Target: "2.0.0"}
 		registry := NewMockDoguRegistryReader(t)
 		registry.EXPECT().Get(context.Background(), targetIdentifier).Return(&doguv3.Dogu{Upgrades: adrDescriptor}, nil)
@@ -264,6 +234,7 @@ func TestValidator_Validate(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, Valid, result.Verdict)
+		assert.Equal(t, NoCause, result.Cause)
 	})
 }
 

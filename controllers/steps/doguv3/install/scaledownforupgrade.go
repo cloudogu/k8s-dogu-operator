@@ -22,12 +22,15 @@ const (
 	ReasonInvalidUpgradeDescriptor = "InvalidUpgradeDescriptor"
 )
 
-const messageWaitingForUpgradeScaleDown = "Waiting for the selected workloads to scale down before the upgrade"
+const (
+	messageWaitingForUpgradeSuspension = "Waiting for Flux to confirm the suspended HelmRelease before the upgrade"
+	messageWaitingForUpgradeScaleDown  = "Waiting for the selected workloads to scale down before the upgrade"
+)
 
 // ScaleDownForUpgradeStep scales the workloads of a dogu to zero that the upgrade descriptor of the target chart selects,
 // so that the pre-upgrade hooks can mount their volumes.
 type ScaleDownForUpgradeStep struct {
-	preparation   UpgradePreparation
+	detector      UpgradeDetector
 	selectors     UpgradeScaleSelectors
 	discovery     VolumeDiscovery
 	scaler        WorkloadScaler
@@ -35,9 +38,9 @@ type ScaleDownForUpgradeStep struct {
 }
 
 // NewScaleDownForUpgradeStep creates the step.
-func NewScaleDownForUpgradeStep(preparation UpgradePreparation, selectors UpgradeScaleSelectors, discovery VolumeDiscovery, scaler WorkloadScaler, recorder EventRecorder) *ScaleDownForUpgradeStep {
+func NewScaleDownForUpgradeStep(detector UpgradeDetector, selectors UpgradeScaleSelectors, discovery VolumeDiscovery, scaler WorkloadScaler, recorder EventRecorder) *ScaleDownForUpgradeStep {
 	return &ScaleDownForUpgradeStep{
-		preparation:   preparation,
+		detector:      detector,
 		selectors:     selectors,
 		discovery:     discovery,
 		scaler:        scaler,
@@ -50,12 +53,12 @@ func (s *ScaleDownForUpgradeStep) Run(ctx context.Context, doguResource *doguv3.
 		return stepsv3.Continue()
 	}
 
-	preparing, err := s.preparation.PreparingUpgrade(ctx, doguResource)
+	change, err := s.detector.Detect(ctx, doguResource)
 	if err != nil {
 		return stepsv3.RequeueWithError(err, doguv3.ReasonUpgrading)
 	}
 
-	if !preparing {
+	if !change.Preparing() {
 		return stepsv3.Continue()
 	}
 
