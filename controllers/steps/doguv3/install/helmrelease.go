@@ -140,7 +140,7 @@ func configureHelmRelease(release *flux.HelmRelease, doguResource *doguv3.Dogu, 
 			Mode: flux.DriftDetectionEnabled,
 			Ignore: []flux.IgnoreRule{
 				{ // the backup-operator sets this annotation during restores to avoid cleanup of service accounts
-					Paths:  []string{"/metadata/annotations/helm.sh~1resource-policy"},
+					Paths:  []string{"/metadata/annotations/k8s.cloudogu.com~1deletion-policy"},
 					Target: &kustomize.Selector{Group: "k8s.cloudogu.com", Kind: "ServiceAccountRequest"},
 				},
 			},
