@@ -77,13 +77,13 @@ bei diesem Sprung eine erforderliche Migration übersprungen werden würde. In d
 
 <table>
 <thead>
-<tr><th>Status oder Grund</th><th>Bedeutung</th><th>Vorgehen</th></tr>
+<tr><th>Status oder Reason</th><th>Bedeutung</th><th>Vorgehen</th></tr>
 </thead>
 <tbody>
 <tr>
   <td><code>UpdatePending=True</code></td>
   <td>Die Zielversion ist vorgemerkt. Das Dogu ist gestoppt oder die Verarbeitung pausiert.</td>
-  <td>Den Grund der Condition prüfen. Bei <code>Stopped</code> das Dogu zum Wartungstermin
+  <td>Den Reason der Condition prüfen. Bei <code>Stopped</code> das Dogu zum Wartungstermin
   starten, bei <code>ReconciliationPaused</code> die Pause aufheben. Anschließend die installierte
   Version beobachten. Siehe <a href="stopping_starting_and_restarting_v3_dogus_de.md">Dogu starten
   oder Verarbeitung fortsetzen</a>.</td>
