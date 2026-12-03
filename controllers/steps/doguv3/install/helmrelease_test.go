@@ -296,7 +296,7 @@ func checkExpectedValues(t *testing.T, release *fluxhelm.HelmRelease, retryInter
 	assert.Equal(t, fluxhelm.DriftDetectionEnabled, release.Spec.DriftDetection.Mode)
 	assert.Equal(t, []fluxhelm.IgnoreRule{
 		{
-			Paths:  []string{"/metadata/annotations/helm.sh~1resource-policy"},
+			Paths:  []string{"/metadata/annotations/k8s.cloudogu.com~1deletion-policy"},
 			Target: &kustomize.Selector{Group: "k8s.cloudogu.com", Kind: "ServiceAccountRequest"},
 		},
 	}, release.Spec.DriftDetection.Ignore)
