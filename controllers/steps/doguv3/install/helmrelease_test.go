@@ -294,7 +294,12 @@ func checkExpectedValues(t *testing.T, release *fluxhelm.HelmRelease, retryInter
 	assert.Equal(t, *reconcileInterval, release.Spec.Interval)
 	assert.Equal(t, values, release.Spec.Values)
 	assert.Equal(t, fluxhelm.DriftDetectionEnabled, release.Spec.DriftDetection.Mode)
-	assert.Empty(t, release.Spec.DriftDetection.Ignore)
+	assert.Equal(t, []fluxhelm.IgnoreRule{
+		{
+			Paths:  []string{"/metadata/annotations/k8s.cloudogu.com~1deletion-policy"},
+			Target: &kustomize.Selector{Group: "k8s.cloudogu.com", Kind: "ServiceAccountRequest"},
+		},
+	}, release.Spec.DriftDetection.Ignore)
 	assert.Equal(t, suspend, release.Spec.Suspend)
 
 	assert.Equal(t, "ces", release.Labels["sharding.fluxcd.io/key"])

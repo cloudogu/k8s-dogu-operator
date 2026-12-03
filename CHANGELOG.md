@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Changed
+- [#415] Ignore the `k8s.cloudogu.com/deletion-policy` annotation on ServiceAccountRequests during drift detection.
+  - This is used by the backup-operator to avoid cleanup of service accounts during restores.
 ### Added
 - [#422] Operation docs for dogu v3 upgrades
 
