@@ -33,7 +33,7 @@ If your container is running as non-root, you might need to use an image running
 
 
 ## Examining a Copy of a Pod
-In case of startup failures, the pod might hang in a restart loop, which is what the old `debugMode` was there to solve. To get a similar effect you can create a (modified) copy of the pod to examine it, using the `--copy-to` option of `kubectl debug`, and replace the startup command by anything else. 
+In case of startup failures, the pod might hang in a restart loop, which is what the old `supportMode` was there to solve. To get a similar effect you can create a (modified) copy of the pod to examine it, using the `--copy-to` option of `kubectl debug`, and replace the startup command by anything else. 
 
 You can e.g. start a copy of the nexus pod replacing the start of the nexus application by running a shell, so you can directly examine the filesystem inside the pod copy:
 
@@ -55,7 +55,7 @@ For all this you need to have the necessary permissions to create, update/patch 
 > Keep in mind that the required permissions also provide the ability to get access to any data on the pods, including any mounted secrets.
 
 ## References
-- [debugMode for V2 dogus](../dogu_support_mode_en.md)
+- [supportMode for V2 dogus](../dogu_support_mode_en.md)
 - [kubectl exec](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_exec/)
 - [kubectl debug](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_debug/)
 - [Debug Running Pods](https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/)

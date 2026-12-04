@@ -32,7 +32,7 @@ Damit öffnet sich eine Shell, in der die laufenden Prozesse des Zielcontainers 
 Falls der zu untersuchende Container als Nicht-Root-Benutzer ausgeführt wird, ist möglicherweise ein Image erforderlich, das unter demselben Benutzer läuft, oder alternativ ein benutzerdefiniertes Profil mit der Option `--custom`.
 
 ## Eine Kopie eines Pods untersuchen
-Bei Fehlern beim Start kann es vorkommen, dass der Pod in einer Neustartschleife hängen bleibt – genau dafür war der alte `debugMode` gedacht. Um einen ähnlichen Effekt zu erzielen, kann mithilfe der Option `--copy-to` von `kubectl debug` eine (modifizierte) Kopie des Pods erstellt werden, um diesen zu untersuchen, und den Startbefehl durch einen beliebigen anderen zu ersetzen.
+Bei Fehlern beim Start kann es vorkommen, dass der Pod in einer Neustartschleife hängen bleibt – genau dafür war der alte `supportMode` gedacht. Um einen ähnlichen Effekt zu erzielen, kann mithilfe der Option `--copy-to` von `kubectl debug` eine (modifizierte) Kopie des Pods erstellt werden, um diesen zu untersuchen, und den Startbefehl durch einen beliebigen anderen zu ersetzen.
 
 So kann z. B. eine Kopie des Nexus-Pods gestartet werden, indem der Start der Nexus-Anwendung durch die Ausführung einer Shell ersetzt wird, sodass das Dateisystem innerhalb der Pod-Kopie direkt untersucht werden kann:
 
@@ -53,7 +53,7 @@ Für all dies sind Berechtigungen zum Erstellen, Aktualisieren/Patchen und Lösc
 > Die erforderlichen Berechtigungen bieten auch die Möglichkeit, auf alle Daten in den Pods zuzugreifen, einschließlich aller eingebundenen Secrets.
 
 ## Referenzen
-- [debugMode für V2 dogus](../dogu_support_mode_de.md)
+- [supportMode für V2 dogus](../dogu_support_mode_de.md)
 - [kubectl exec](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_exec/)
 - [kubectl debug](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_debug/)
 - [Laufende Pods debuggen](https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/)
