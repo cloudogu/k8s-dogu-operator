@@ -68,6 +68,7 @@ func NewValidator(detector ChangeDetector, doguRegistry DoguRegistryReader) *Val
 
 // Validate validates the version change of the dogu against the upgrade descriptor of the target version from the dogu registry.
 // Downgrades and invalid versions are refused. A dev chart does not come from the dogu registry, so its upgrade is Skipped.
+// An upgrade the HelmRelease already requests was validated before and is Valid without asking the dogu registry again.
 //
 // An error means the validation failed temporarily and should be retried.
 // It wraps ErrDescriptorUnavailable if the dogu registry failed.
@@ -108,6 +109,13 @@ func (v *Validator) Validate(ctx context.Context, dogu *v3beta1.Dogu, devChart b
 		return Result{Change: change, Verdict: Skipped, Message: fmt.Sprintf("%s is not validated because the dogu uses a dev chart", upgradeName)}, nil
 	}
 
+	valid := Result{Change: change, Verdict: Valid, Message: fmt.Sprintf("%s is valid", upgradeName)}
+	// The HelmRelease requests the target only after this validation passed, so the upgrade is not validated again while
+	// Flux deploys it; an unavailable dogu registry must not invalidate an upgrade that is already in progress.
+	if change.Requested {
+		return valid, nil
+	}
+
 	identifier := doguv3.Identifier{DoguNamespace: dogu.Spec.DoguNamespace, Name: dogu.Spec.Name, Version: change.Target}
 	descriptor, err := v.doguRegistry.Get(ctx, identifier)
 	if err != nil {
@@ -128,7 +136,7 @@ func (v *Validator) Validate(ctx context.Context, dogu *v3beta1.Dogu, devChart b
 		}, nil
 	}
 
-	return Result{Change: change, Verdict: Valid, Message: fmt.Sprintf("%s is valid", upgradeName)}, nil
+	return valid, nil
 }
 
 func handleRegistryError(change Change, identifier doguv3.Identifier, err error) (Result, error) {

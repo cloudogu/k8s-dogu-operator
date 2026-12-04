@@ -15,18 +15,21 @@ var (
 	ErrInvalidDescriptor = errors.New("invalid upgrade descriptor")
 )
 
-// pathStep is a parsed entry of the upgrade descriptor.
+// pathStep is a parsed mandatory upgrade of the upgrade path.
 type pathStep struct {
 	from *semver.Constraints
-	to   *semver.Version
+	to   *semver.Constraints
+	// toText is the to version or range as written in the upgrade path.
+	toText string
+	// index is the position of the entry in the upgrade path.
+	index int
 }
 
-// ValidatePath checks whether the upgrade from the installed to the target version is allowed by the upgrade descriptor of the target version.
-// A dogu without upgrade descriptor allows every upgrade.
+// ValidatePath checks whether the upgrade from the installed to the target version is allowed by the upgrade path of the target version.
+// The upgrade path only lists mandatory upgrades; an upgrade no mandatory upgrade is due for is a simple upgrade and allowed.
 //
-// An upgrade must not span more than one entry of the descriptor: the target has to lie in the From range of the entry
-// that contains the installed version or equal its To version. A target further along the path is refused with the
-// To version as next upgrade step.
+// A mandatory upgrade is due if the installed version lies in its from range and the target version does not.
+// Then the target version has to lie in its to range, otherwise the upgrade is refused with the to range as the next upgrade.
 func ValidatePath(installed, target string, upgrades []doguv3.Upgrade) error {
 	if len(upgrades) == 0 {
 		return nil
@@ -47,78 +50,66 @@ func ValidatePath(installed, target string, upgrades []doguv3.Upgrade) error {
 		return fmt.Errorf("%w: failed to parse upgrade descriptor: %w", ErrInvalidDescriptor, err)
 	}
 
-	step, found, err := findStep(steps, installedVersion)
+	step, applies, err := applyingStep(steps, installedVersion, targetVersion)
 	if err != nil {
 		return fmt.Errorf("%w: failed to find upgrade step: %w", ErrInvalidDescriptor, err)
 	}
 
-	if !found {
-		return fmt.Errorf("%w: installed version %s is not part of the upgrade descriptor", ErrNoUpgradePath, installed)
-	}
-
-	if reaches(step, targetVersion) {
+	if !applies || step.to.Check(targetVersion) {
 		return nil
 	}
 
-	reachable, err := reachableLater(steps, step.to, targetVersion)
-	if err != nil {
-		return err
-	}
-
-	if reachable {
-		return fmt.Errorf("%w: target version %s requires more than one upgrade step; upgrade to %s first", ErrNoUpgradePath, target, step.to)
-	}
-
-	return fmt.Errorf("%w: target version %s cannot be reached from installed version %s", ErrNoUpgradePath, target, installed)
+	return fmt.Errorf("%w: upgrade from %s to %s first", ErrNoUpgradePath, installed, describeTo(step.toText))
 }
 
-// reaches reports whether the step upgrades to the target version.
-func reaches(step pathStep, target *semver.Version) bool {
-	return step.from.Check(target) || step.to.Equal(target)
-}
-
-// reachableLater reports whether the target version can be reached by following the path from the given version.
-// It only serves the hint of the next upgrade step, because an upgrade must not span several steps.
-func reachableLater(steps []pathStep, from, target *semver.Version) (bool, error) {
-	current := from
-	// Every entry is followed at most once, so a cyclic descriptor cannot loop forever.
-	for range steps {
-		step, found, err := findStep(steps, current)
-		if err != nil {
-			return false, fmt.Errorf("%w: failed to find upgrade step: %w", ErrInvalidDescriptor, err)
-		}
-
-		if !found {
-			return false, nil
-		}
-
-		if reaches(step, target) {
-			return true, nil
-		}
-
-		current = step.to
+// applyingStep returns the mandatory upgrade that is due: the installed version lies in its from range and the target version does not.
+func applyingStep(steps []pathStep, installed, target *semver.Version) (pathStep, bool, error) {
+	step, found, err := findStep(steps, installed)
+	if err != nil || !found || step.from.Check(target) {
+		return pathStep{}, false, err
 	}
 
-	return false, nil
+	return step, true, nil
+}
+
+// describeTo names the to version or range of a mandatory upgrade as upgrade target.
+func describeTo(to string) string {
+	if _, err := semver.NewVersion(to); err == nil {
+		return to
+	}
+
+	return "a version in " + to
 }
 
 func parseSteps(upgrades []doguv3.Upgrade) ([]pathStep, error) {
 	steps := make([]pathStep, 0, len(upgrades))
-	for _, upgrade := range upgrades {
-		from, err := semver.NewConstraint(upgrade.From)
+	for index, upgrade := range upgrades {
+		from, err := newRange(upgrade.From)
 		if err != nil {
 			return nil, fmt.Errorf("failed to parse from range %q: %w", upgrade.From, err)
 		}
 
-		to, err := semver.NewVersion(upgrade.To)
+		to, err := newRange(upgrade.To)
 		if err != nil {
-			return nil, fmt.Errorf("failed to parse to version %q: %w", upgrade.To, err)
+			return nil, fmt.Errorf("failed to parse to range %q: %w", upgrade.To, err)
 		}
 
-		steps = append(steps, pathStep{from: from, to: to})
+		steps = append(steps, pathStep{from: from, to: to, toText: upgrade.To, index: index})
 	}
 
 	return steps, nil
+}
+
+// newRange parses a version range of the upgrade path. A single version is a range of exactly this version.
+// Pre-releases count like any other version, so that an installed pre-release cannot skip a mandatory upgrade.
+func newRange(text string) (*semver.Constraints, error) {
+	constraints, err := semver.NewConstraint(text)
+	if err != nil {
+		return nil, err
+	}
+
+	constraints.IncludePrerelease = true
+	return constraints, nil
 }
 
 // findStep returns the entry whose From range contains the version. Several matching entries make the path ambiguous.

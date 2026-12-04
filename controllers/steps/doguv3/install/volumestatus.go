@@ -18,17 +18,15 @@ import (
 
 // VolumeStatusStep reports every volume of a dogu, also of a stopped one, in status.volumeStatus and waits until every volume has its desired capacity.
 type VolumeStatusStep struct {
-	chartService  chartService
-	assembler     valueAssembler
+	renderer      doguRenderer
 	discovery     VolumeDiscovery
 	k8sClient     K8sClient
 	eventRecorder EventRecorder
 }
 
-func NewVolumeStatusStep(chartService chartService, assembler valueAssembler, discovery VolumeDiscovery, k8sClient K8sClient, recorder EventRecorder) *VolumeStatusStep {
+func NewVolumeStatusStep(renderer doguRenderer, discovery VolumeDiscovery, k8sClient K8sClient, recorder EventRecorder) *VolumeStatusStep {
 	return &VolumeStatusStep{
-		chartService:  chartService,
-		assembler:     assembler,
+		renderer:      renderer,
 		discovery:     discovery,
 		k8sClient:     k8sClient,
 		eventRecorder: recorder,
@@ -36,7 +34,7 @@ func NewVolumeStatusStep(chartService chartService, assembler valueAssembler, di
 }
 
 func (vss *VolumeStatusStep) Run(ctx context.Context, doguResource *v3beta1.Dogu) stepsv3.StepResult {
-	rendered, err := renderChart(ctx, vss.chartService, vss.assembler, doguResource)
+	rendered, err := vss.renderer.Render(ctx, doguResource)
 	if err != nil {
 		return stepsv3.RequeueWithError(err, v3beta1.ReasonInstalling)
 	}

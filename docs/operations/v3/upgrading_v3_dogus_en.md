@@ -2,6 +2,9 @@
 
 To upgrade an installed v3 dogu, set `spec.version` in the dogu resource to a higher version.
 
+Which version changes a dogu allows and how it migrates its data during an upgrade is described
+for dogu developers in [Upgrade API of v3 dogus](upgrade_api_en.md).
+
 ## Perform the upgrade
 
 1. **Check the installed version.** Use kubectl to inspect the dogu:
@@ -56,11 +59,14 @@ kubectl -n ecosystem get events \
 
 ### Rejected upgrade path
 
-If the `Valid` condition is `False` with the reason `NoUpgradePath`, the operator has rejected
-the direct upgrade from the installed version to the target version. For example, that upgrade
-could skip a required migration. To upgrade through the required intermediate version:
+If the `UpgradeValid` condition is `False` with the reason `NoUpgradePath`, the operator has rejected
+the direct upgrade from the installed version to the target version. A version lies between them that
+the dogu must not skip during an upgrade, for example because its data is migrated there. To upgrade
+through the required intermediate version:
 
-1. Check the event on the dogu resource for the recommended next version.
+1. Read the next version from the message of the `UpgradeValid` condition or the event on the dogu
+   resource, e.g. `upgrade from 1.1.0 to 1.8.0 first`. If the message names a range, e.g.
+   `to a version in ~2.0 first`, choose a published version from that range.
 2. Set `spec.version` to that version and verify that the upgrade completes as described above.
 3. Set `spec.version` to the original target version again. If the operator recommends another
    intermediate version, repeat these steps.

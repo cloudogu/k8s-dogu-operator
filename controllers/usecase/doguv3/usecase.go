@@ -62,10 +62,13 @@ func NewDoguDeleteUseCase(
 // but these are unordered.
 func NewDoguInstallOrChangeUseCase(
 	finalizerStep *install.CreateFinalizerStep,
+	validateUpgradeStep *upgrade.ValidateUpgradeStep,
+	upgradeSuspendStep *install.SuspendHelmReleaseStep,
 	ociStep *install.EnsureOCIRepositoryStep,
 	waitOCIStep *install.WaitForOCIRepositoryReadyStep,
 	validateChartStep *install.ValidateChartStep,
 	suspendHelmReleaseStep *install.SuspendHelmReleaseStep,
+	scaleDownForUpgradeStep *install.ScaleDownForUpgradeStep,
 	requestVolumeResizeStep *install.RequestVolumeResizeStep,
 	helmReleaseStep *install.EnsureHelmReleaseStep,
 	helmReleaseStatusStep *install.HelmReleaseStatusStep,
@@ -83,11 +86,18 @@ func NewDoguInstallOrChangeUseCase(
 			// finalizer is added after its read-only gate steps, but likewise before resource creation;
 			// v3 has no such gate steps, so "first" is the equivalent placement.)
 			finalizerStep,
+			// A version change is validated against the dogu registry before the OCIRepository is switched to the new chart,
+			// so a refused upgrade leaves the chart source and thus the release of the dogu untouched.
+			validateUpgradeStep,
+			// The HelmRelease refers to the OCIRepository, so it is suspended for an outstanding upgrade before the
+			// OCIRepository serves the new chart; otherwise Flux would upgrade it with the old values right away.
+			upgradeSuspendStep,
 			ociStep,
 			waitOCIStep,
 			validateChartStep,
 			suspendHelmReleaseStep,
 			install.NewStopWorkloadsStep(client),
+			scaleDownForUpgradeStep,
 			requestVolumeResizeStep,
 			helmReleaseStep,
 			helmReleaseStatusStep,
@@ -132,25 +142,6 @@ func NewDoguMigrationUseCase(
 			migrationHelmReleaseStep,
 			migrationJobStep,
 			migrationCleanupStep,
-		},
-		k8sClient:     client,
-		eventRecorder: recorder,
-	}
-}
-
-// NewDoguUpgradeUseCase creates a new DoguUseCase instance that detects and validates the version change of an installed dogu.
-// The steps are executed in the order they are provided.
-// The upgrade itself is not executed yet.
-func NewDoguUpgradeUseCase(
-	exportModeStep *install.ExportModeStep,
-	validateUpgradeStep *upgrade.ValidateUpgradeStep,
-	client K8sClient,
-	recorder EventRecorder,
-) *DoguUseCase {
-	return &DoguUseCase{
-		steps: []Step{
-			exportModeStep,
-			validateUpgradeStep,
 		},
 		k8sClient:     client,
 		eventRecorder: recorder,

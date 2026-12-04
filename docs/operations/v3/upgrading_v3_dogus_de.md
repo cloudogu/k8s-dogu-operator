@@ -3,6 +3,9 @@
 Ein Upgrade eines installierten v3-Dogus wird durch das Setzen einer höheren Version in
 `spec.version` in der Dogu-Ressource getriggert.
 
+Welche Versionssprünge ein Dogu erlaubt und wie es Migrationen beim Upgrade ausführt, beschreibt für
+Dogu-Entwickler die [Upgrade-API von v3-Dogus](upgrade_api_de.md).
+
 ## Upgrade durchführen
 
 1. **Ausgangsversion prüfen.**
@@ -64,11 +67,14 @@ kubectl -n ecosystem get events \
 
 ### Versionssprung abgelehnt
 
-Hat die Condition `Valid` den Status `False` und den Grund `NoUpgradePath`, lehnt der Operator den
-direkten Sprung von der installierten Version auf die Zielversion ab. Ein möglicher Grund ist, dass
-bei diesem Sprung eine erforderliche Migration übersprungen werden würde. In diesem Fall muss manuell ein Zwischenupgrade ausgeführt werden.
+Hat die Condition `UpgradeValid` den Status `False` und den Grund `NoUpgradePath`, lehnt der Operator den
+direkten Sprung von der installierten Version auf die Zielversion ab. Zwischen beiden liegt eine Version,
+die das Dogu bei einem Upgrade nicht überspringen darf, z. B. weil dort eine Migration stattfindet.
+In diesem Fall muss manuell ein Zwischenupgrade ausgeführt werden.
 
-1. Im Event der Dogu-Ressource die empfohlene nächste Version ablesen.
+1. In der Message der Condition `UpgradeValid` oder im Event der Dogu-Ressource die nächste Version
+   ablesen, z. B. `upgrade from 1.1.0 to 1.8.0 first`. Nennt die Message einen Bereich, z. B.
+   `to a version in ~2.0 first`, eine veröffentlichte Version aus diesem Bereich wählen.
 2. Diese Version als `spec.version` setzen und den Upgradeverlauf wie oben beschrieben prüfen.
 3. Die ursprüngliche Zielversion erneut setzen. Empfiehlt der Operator einen weiteren
    Zwischenschritt, diesen ebenso durchführen.

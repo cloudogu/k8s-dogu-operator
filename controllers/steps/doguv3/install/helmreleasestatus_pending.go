@@ -37,7 +37,7 @@ func (hrs *HelmReleaseStatusStep) checkPendingChanges(ctx context.Context, dogu 
 		return stepsv3.RequeueWithError(err, v3beta1.ReasonInstalling)
 	}
 	if change.Status != metav1.ConditionTrue {
-		values, err := combineValues(ctx, dogu, hrs.chartService, hrs.assembler)
+		values, err := combineValues(ctx, dogu, hrs.resolver)
 		if err != nil {
 			return stepsv3.RequeueWithError(err, v3beta1.ReasonInstalling)
 		}

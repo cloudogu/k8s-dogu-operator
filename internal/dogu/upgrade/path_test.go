@@ -13,52 +13,69 @@ var adrDescriptor = []doguv3.Upgrade{
 	{From: ">=1.8.0-0 <2.0.0", To: "2.0.0", IsMigration: true},
 }
 
+// mandatoryUpgrades is an upgrade path whose second mandatory upgrade allows every 2.0 patch version as target.
+var mandatoryUpgrades = []doguv3.Upgrade{
+	{From: "<1.8.0", To: "1.8.0"},
+	{From: ">=1.8.0 <2.0.0", To: "~2.0", IsMigration: true},
+}
+
 func TestValidatePath(t *testing.T) {
+	t.Run("upgrade into the to range of the due mandatory upgrade is valid", func(t *testing.T) {
+		err := ValidatePath("1.9.0", "2.0.1", mandatoryUpgrades)
+
+		assert.NoError(t, err)
+	})
+
 	t.Run("upgrade without descriptor is valid", func(t *testing.T) {
 		err := ValidatePath("1.0.0", "2.0.0", nil)
 
 		assert.NoError(t, err)
 	})
 
-	t.Run("installed version outside of the descriptor has no upgrade path", func(t *testing.T) {
-		err := ValidatePath("0.9.0", "2.0.0", adrDescriptor)
-
-		assert.ErrorIs(t, err, ErrNoUpgradePath)
-	})
-
-	t.Run("pre-release outside of a range without pre-releases has no upgrade path", func(t *testing.T) {
-		err := ValidatePath("1.5.0-3", "2.0.0", adrDescriptor)
-
-		assert.ErrorIs(t, err, ErrNoUpgradePath)
-	})
-
-	t.Run("installed version outside of the descriptor names the installed version", func(t *testing.T) {
-		err := ValidatePath("0.9.0", "2.0.0", adrDescriptor)
-
-		assert.EqualError(t, err, "no upgrade path: installed version 0.9.0 is not part of the upgrade descriptor")
-	})
-
-	t.Run("target version outside of the descriptor has no upgrade path", func(t *testing.T) {
-		err := ValidatePath("1.5.0", "2.1.0", adrDescriptor)
-
-		assert.EqualError(t, err, "no upgrade path: target version 2.1.0 cannot be reached from installed version 1.5.0")
-	})
-
-	multiHopTests := []struct {
-		name   string
-		target string
+	// The examples of the upgrade API documentation for minor, patch and multi-stop upgrades.
+	mandatoryUpgradeTests := []struct {
+		installed string
+		target    string
+		wantErr   string
 	}{
-		{name: "into the range of a following entry", target: "1.9.0"},
-		{name: "across several entries", target: "2.0.0"},
+		{installed: "1.1.0", target: "1.5.0"},
+		{installed: "1.1.0", target: "1.9.0", wantErr: "no upgrade path: upgrade from 1.1.0 to 1.8.0 first"},
+		{installed: "1.9.0", target: "2.0.1"},
+		{installed: "1.9.0", target: "2.1.0", wantErr: "no upgrade path: upgrade from 1.9.0 to a version in ~2.0 first"},
+		{installed: "1.1.0", target: "2.0.1", wantErr: "no upgrade path: upgrade from 1.1.0 to 1.8.0 first"},
+		{installed: "2.0.0", target: "2.0.1"},
+		{installed: "2.0.1", target: "2.1.0"},
 	}
-	for _, tt := range multiHopTests {
-		t.Run("upgrade "+tt.name+" is refused with the next upgrade step", func(t *testing.T) {
-			err := ValidatePath("1.5.0", tt.target, adrDescriptor)
+	for _, tt := range mandatoryUpgradeTests {
+		t.Run("upgrade from "+tt.installed+" to "+tt.target, func(t *testing.T) {
+			err := ValidatePath(tt.installed, tt.target, mandatoryUpgrades)
 
+			if tt.wantErr == "" {
+				assert.NoError(t, err)
+				return
+			}
 			assert.ErrorIs(t, err, ErrNoUpgradePath)
-			assert.EqualError(t, err, "no upgrade path: target version "+tt.target+" requires more than one upgrade step; upgrade to 1.8.0 first")
+			assert.EqualError(t, err, tt.wantErr)
 		})
 	}
+
+	t.Run("upgrade from a version in no from range is a simple upgrade", func(t *testing.T) {
+		err := ValidatePath("0.9.0", "2.0.0", adrDescriptor)
+
+		assert.NoError(t, err)
+	})
+
+	t.Run("installed pre-release cannot skip a mandatory upgrade", func(t *testing.T) {
+		err := ValidatePath("1.5.0-rc.1", "1.9.0", mandatoryUpgrades)
+
+		assert.EqualError(t, err, "no upgrade path: upgrade from 1.5.0-rc.1 to 1.8.0 first")
+	})
+
+	t.Run("pre-release target lies in a to range", func(t *testing.T) {
+		err := ValidatePath("1.9.0", "2.0.1-rc.1", mandatoryUpgrades)
+
+		assert.NoError(t, err)
+	})
 
 	validTests := []struct {
 		name      string
@@ -83,7 +100,7 @@ func TestValidatePath(t *testing.T) {
 		upgrades []doguv3.Upgrade
 	}{
 		{name: "unparsable from range", upgrades: []doguv3.Upgrade{{From: ">=a.b", To: "2.0.0"}}},
-		{name: "unparsable to version", upgrades: []doguv3.Upgrade{{From: ">=1.0.0 <2.0.0", To: "two"}}},
+		{name: "unparsable to range", upgrades: []doguv3.Upgrade{{From: ">=1.0.0 <2.0.0", To: "two"}}},
 		{
 			name: "overlapping from ranges",
 			upgrades: []doguv3.Upgrade{

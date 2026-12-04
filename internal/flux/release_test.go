@@ -130,3 +130,51 @@ func TestHelmReleaseReader_ResolveOperation(t *testing.T) {
 		assert.ErrorContains(t, err, "failed to get HelmRelease ecosystem/cas")
 	})
 }
+
+func TestHelmReleaseReader_Suspended(t *testing.T) {
+	ctx := context.Background()
+	suspendedRelease := func(suspend bool) *helmv2.HelmRelease {
+		release := helmRelease("cas", "ecosystem")
+		release.Spec.Suspend = suspend
+		return release
+	}
+
+	t.Run("reports a requested suspension", func(t *testing.T) {
+		cl := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(suspendedRelease(true)).Build()
+
+		suspended, err := NewHelmReleaseReader(cl, nil).Suspended(ctx, "cas", "ecosystem")
+
+		require.NoError(t, err)
+		assert.True(t, suspended)
+	})
+
+	t.Run("reports a release that is not suspended", func(t *testing.T) {
+		cl := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(suspendedRelease(false)).Build()
+
+		suspended, err := NewHelmReleaseReader(cl, nil).Suspended(ctx, "cas", "ecosystem")
+
+		require.NoError(t, err)
+		assert.False(t, suspended)
+	})
+
+	t.Run("a missing HelmRelease is not suspended", func(t *testing.T) {
+		cl := fake.NewClientBuilder().WithScheme(testScheme(t)).Build()
+
+		suspended, err := NewHelmReleaseReader(cl, nil).Suspended(ctx, "cas", "ecosystem")
+
+		require.NoError(t, err)
+		assert.False(t, suspended)
+	})
+
+	t.Run("fails when the HelmRelease cannot be read", func(t *testing.T) {
+		cl := fake.NewClientBuilder().WithScheme(testScheme(t)).WithInterceptorFuncs(interceptor.Funcs{
+			Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+				return errors.New("get failed")
+			},
+		}).Build()
+
+		_, err := NewHelmReleaseReader(cl, nil).Suspended(ctx, "cas", "ecosystem")
+
+		require.ErrorContains(t, err, "failed to get HelmRelease ecosystem/cas: get failed")
+	})
+}

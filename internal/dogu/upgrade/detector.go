@@ -33,9 +33,18 @@ type Change struct {
 	Installed string
 	// Target is the version requested by the dogu resource.
 	Target string
+	// Requested reports whether the HelmRelease already requests the target version.
+	Requested bool
+	// Suspended reports whether the HelmRelease is suspended, so Flux does not apply it.
+	Suspended bool
 }
 
-// Detector derives the version Change of a dogu from the deployed revisions of its HelmRelease.
+// Preparing reports whether the change is an upgrade whose rollout has not been handed to Flux yet.
+func (c Change) Preparing() bool {
+	return c.Kind == Upgrade && (!c.Requested || c.Suspended)
+}
+
+// Detector derives the version Change of a dogu from the deployed revisions and the version label of its HelmRelease.
 type Detector struct {
 	client client.Reader
 }
@@ -59,6 +68,9 @@ func (d *Detector) Detect(ctx context.Context, dogu *v3beta1.Dogu) (Change, erro
 	if err != nil {
 		return change, fmt.Errorf("failed to get HelmRelease %s: %w", key, err)
 	}
+
+	change.Requested = release.Labels[v3beta1.DoguLabelVersion] == change.Target
+	change.Suspended = release.Spec.Suspend
 
 	installed, deployed := flux.DeployedChartVersion(release)
 	if !deployed {
