@@ -38,10 +38,12 @@ In case of startup failures, the pod might hang in a restart loop, which is what
 You can e.g. start a copy of the nexus pod replacing the start of the nexus application by running a shell, so you can directly examine the filesystem inside the pod copy:
 
 ```bash
-kubectl debug <nexus-pod-name> --copy-to nexus-debug  -it --container=nexus --keep-labels --profile=general -- sh 
+kubectl debug <nexus-pod-name> --copy-to nexus-debug  -it --container=nexus --keep-labels --same-node --profile=general -- sh 
 ```
 > [!Tip]
 > The `--keep-labels` option also copies the labels of the original pod, which in case of Nexus are needed for the pod being able to communicate with the database. As Nexus' init container attempts to connect to the database, the main nexus container never gets started if the database is not reachable.
+> 
+> The `--same-node` option is necessary, if the pod mounts any PVC in ReadWriteOnce (RWO) mode, to ensure that the pod copy can mount the same PVC, which is only possible if the pod copy is scheduled on the same node as the original pod.
 
 ## Cleanup
 

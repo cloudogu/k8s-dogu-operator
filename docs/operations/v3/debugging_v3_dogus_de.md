@@ -37,10 +37,12 @@ Bei Fehlern beim Start kann es vorkommen, dass der Pod in einer Neustartschleife
 So kann z. B. eine Kopie des Nexus-Pods gestartet werden, indem der Start der Nexus-Anwendung durch die Ausführung einer Shell ersetzt wird, sodass das Dateisystem innerhalb der Pod-Kopie direkt untersucht werden kann:
 
 ```bash
-kubectl debug <nexus-pod-name> --copy-to nexus-debug  -it --container=nexus --keep-labels --profile=general -- sh
+kubectl debug <nexus-pod-name> --copy-to nexus-debug  -it --container=nexus --keep-labels --same-node --profile=general -- sh
 ```
 > [!Tip]
 > Die Option `--keep-labels` kopiert auch die Labels des ursprünglichen Pods, die im Fall von Nexus erforderlich sind, damit der Pod mit der Datenbank kommunizieren kann. Da der Init-Container von Nexus versucht, eine Verbindung zur Datenbank herzustellen, wird der Hauptcontainer von Nexus niemals gestartet, wenn die Datenbank nicht erreichbar ist.
+>
+> Die Option `--same-node` ist notwendig, wenn der Pod ein PVC im ReadWriteOnce (RWO) Modus einbindet, um sicherzustellen, dass die Pod-Kopie den gleichen PVC mounten kann, was nur möglich ist, wenn die Pod-Kopie auf demselben Knoten wie der ursprüngliche Pod ausgeführt wird.
 
 ## Aufräumen
 
