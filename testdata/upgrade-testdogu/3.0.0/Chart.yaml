@@ -1,0 +1,8 @@
+apiVersion: v2
+name: upgrade-testdogu
+description: Minimal v3 dogu to test failing upgrades from 2.0.0 to 3.0.0, switched via spec.values of the dogu resource
+version: 3.0.0
+appVersion: "3.0.0"
+annotations:
+  dogu.cloudogu.com/api-version: "v3"
+  dogu.cloudogu.com/display-name: Upgrade Test Dogu

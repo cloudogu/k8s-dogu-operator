@@ -31,12 +31,12 @@ func installOperation() ReleaseOperation {
 
 // HelmReleaseReader reads a dogu's HelmRelease and its stored Helm release.
 type HelmReleaseReader struct {
-	client    client.Client
+	client    client.Reader
 	clientSet kubernetes.Interface
 }
 
-// NewHelmReleaseReader creates a HelmReleaseReader backed by the given cluster client.
-func NewHelmReleaseReader(c client.Client, clientSet kubernetes.Interface) *HelmReleaseReader {
+// NewHelmReleaseReader creates a HelmReleaseReader backed by the given cluster reader, which may be cached or not.
+func NewHelmReleaseReader(c client.Reader, clientSet kubernetes.Interface) *HelmReleaseReader {
 	return &HelmReleaseReader{client: c, clientSet: clientSet}
 }
 
@@ -79,4 +79,20 @@ func (r *HelmReleaseReader) ResolveOperation(ctx context.Context, name, namespac
 	}
 
 	return ReleaseOperation{IsUpgrade: true, Revision: latest.Version + 1}, nil
+}
+
+// Suspended reports whether the HelmRelease of the dogu requests to be suspended, as set in spec.suspend.
+// It does not tell whether the helm-controller has already observed the suspension. A missing HelmRelease is not suspended.
+func (r *HelmReleaseReader) Suspended(ctx context.Context, name, namespace string) (bool, error) {
+	release := &helmflux.HelmRelease{}
+	err := r.client.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, release)
+	if apierrors.IsNotFound(err) {
+		return false, nil
+	}
+
+	if err != nil {
+		return false, fmt.Errorf("failed to get HelmRelease %s/%s: %w", namespace, name, err)
+	}
+
+	return release.Spec.Suspend, nil
 }

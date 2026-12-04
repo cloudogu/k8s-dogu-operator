@@ -5,11 +5,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed
+- [#429] Accept unbound PVCs at the desired size, e.g. restored PVCs that wait for their workload, instead of blocking the dogu installation
+- 
+## [v3.40.0] - 2026-12-04
 ### Added
+- [#411] Detect and validate dogu v3 upgrades
+- [#416] Scale down the workloads of a v3 dogu before the upgrade
+- [#416] Suspend the HelmRelease of a v3 dogu while its upgrade is prepared
+- [#420] Apply dogu v3 upgrade config: the value `upgrade` tells the chart to run its upgrade migration
 - [#422] Operation docs for dogu v3 upgrades
 
 ### Fixed
-- [#429] Accept unbound PVCs at the desired size, e.g. restored PVCs that wait for their workload, instead of blocking the dogu installation
+- [#420] Wait until the OCIRepository of a v3 dogu has processed its current generation instead of logging reconciler errors after a version change
+- [#420] Set the condition `Suspended` of v3 dogus to unknown when the operator shuts down, like all other conditions
 
 ## [v3.39.2] - 2026-11-27
 ### Fixed
