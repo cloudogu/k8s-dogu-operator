@@ -8,6 +8,7 @@ import (
 	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/pvc"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/workloads"
+	fluxstate "github.com/cloudogu/k8s-dogu-operator/v3/internal/flux"
 	flux "github.com/fluxcd/helm-controller/api/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -80,14 +81,15 @@ func (rc deletionRecClient) exists(t *testing.T, obj client.Object) bool {
 
 func prepareResizeStep(client client.Client, t *testing.T, doguResource *v3beta1.Dogu, rendered []*unstructured.Unstructured) *RequestVolumeResizeStep {
 	t.Helper()
-	chartService := newMockChartService(t)
-	chartService.EXPECT().DoguMetaValues(mock.Anything, doguResource).Return([]byte("meta"), true, nil).Maybe()
-	chartService.EXPECT().RuntimePatchTemplate(mock.Anything, doguResource).Return(nil, false, nil).Maybe()
-	chartService.EXPECT().Render(mock.Anything, doguResource, assembledValues).Return(rendered, nil).Maybe()
-	assembler := newMockValueAssembler(t)
-	assembler.EXPECT().Assemble(mock.Anything, doguResource, []byte("meta"), []byte(nil)).Return(assembledValues, nil).Maybe()
+	return prepareResizeStepWithChecker(client, pvc.NewResizeChecker(client), t, doguResource, rendered)
+}
 
-	planner := NewVolumeResizePlanner(chartService, assembler, pvc.NewResizeChecker(client), client, true)
+func prepareResizeStepWithChecker(client client.Client, checker pvc.ResizeChecker, t *testing.T, doguResource *v3beta1.Dogu, rendered []*unstructured.Unstructured) *RequestVolumeResizeStep {
+	t.Helper()
+	renderer := newMockDoguRenderer(t)
+	renderer.EXPECT().Render(mock.Anything, doguResource).Return(rendered, nil).Maybe()
+
+	planner := pvc.NewVolumeResizePlanner(renderer, checker, fluxstate.NewHelmReleaseReader(client, nil), true)
 	return NewRequestVolumeResizeStep(planner, client, client, record.NewFakeRecorder(10))
 }
 
@@ -409,8 +411,7 @@ func TestRequestVolumeResizeStep_RunIntegration(t *testing.T) {
 		require.NoError(t, delRecClient.client.Get(testCtx, client.ObjectKeyFromObject(testDoguResource), doguResource))
 		rendered := toUnstructured(t, claimTemplateStatefulSet("postgres", "2Gi"))
 
-		step := prepareResizeStep(delRecClient.client, t, doguResource, rendered)
-		step.resizePlanner.(*VolumeResizePlanner).resizeChecker = pvc.NewResizeChecker(cache)
+		step := prepareResizeStepWithChecker(delRecClient.client, pvc.NewResizeChecker(cache), t, doguResource, rendered)
 		result := step.Run(testCtx, doguResource)
 
 		assert.Equal(t, doguv3.Continue(), result)

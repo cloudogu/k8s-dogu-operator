@@ -124,6 +124,26 @@ func TestWaitForOCIRepositoryReadyStep_Run(t *testing.T) {
 			want: doguv3.RequeueAfter(defaultRequeueAfter, v3beta1.ReasonInstalling, ""),
 		},
 		{
+			name: "should requeue without error and keep the dogu status if the ready condition belongs to a previous generation",
+			setup: func(t *testing.T) (K8sClient, EventRecorder, *v3beta1.Dogu) {
+				outdatedRepository := readyRepository.DeepCopy()
+				outdatedRepository.Generation = 2
+				outdatedRepository.Status.ObservedGeneration = 1
+				doguResource := testDoguResource.DeepCopy()
+				c := fake.NewClientBuilder().
+					WithScheme(testScheme).
+					WithObjects(outdatedRepository, doguResource).
+					WithStatusSubresource(&v3beta1.Dogu{}).Build()
+				return c, nil, doguResource
+			},
+			want: doguv3.RequeueAfter(defaultRequeueAfter, v3beta1.ReasonInstalling, "waiting for the source-controller to process generation 2 of the OCIRepository"),
+			assertFn: func(t *testing.T, client K8sClient) {
+				dogu := &v3beta1.Dogu{}
+				require.NoError(t, client.Get(testCtx, testNamespacedName, dogu))
+				assert.Empty(t, dogu.Status.Conditions)
+			},
+		},
+		{
 			name: "should requeue without error if repo is ready but conflict error on writing dogu status condition",
 			setup: func(t *testing.T) (K8sClient, EventRecorder, *v3beta1.Dogu) {
 				doguResource := testDoguResource.DeepCopy()

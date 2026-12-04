@@ -1,0 +1,15 @@
+images:
+  busybox: busybox:1.37
+# Switches to provoke a failing upgrade, set via spec.values of the dogu resource.
+upgradeTest:
+  # Lets the pre-upgrade hook fail, so Helm aborts the upgrade.
+  failPreUpgradeHook: false
+  # Seconds the pre-upgrade hook sleeps. More than the helmTimeout of 2m (120) lets the upgrade time out.
+  preUpgradeHookSeconds: 0
+# Set by the dogu operator on every reconcile; isMigration is true only during a mandatory upgrade with
+# upgrade migration. The defaults keep the templates renderable without the operator, e.g. when the dogu registry
+# renders the chart to derive the dogu descriptor.
+upgrade:
+  isMigration: false
+  from: ""
+  to: ""
