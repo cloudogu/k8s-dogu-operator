@@ -43,12 +43,21 @@ Andernfalls schlägt die Migration mit `MigrationFailed` fehl, bevor die Daten v
 
 - v3-Dogus sind im Operator aktiviert, siehe [v3-Dogus installieren](installing_v3_dogus_de.md#voraussetzungen).
 - Die Zielversion existiert als v3-Dogu und unterstützt die Migration von v2, siehe Release Notes des Dogus.
+- Die Versionen der geteilten Dogus passen zur Zielversion, siehe [Versionskompatibilität](#versionskompatibilität).
 - Das v2-Dogu ist installiert und es läuft keine Operation.
 - Support-Modus und Export-Modus sind nicht aktiv und das Volume des Dogus wird nicht vergrößert.
 
 Ist einer der letzten beiden Punkte nicht erfüllt, startet der Operator die Migration nicht.
 Das Dogu bleibt dann `Ready=False` mit dem Reason `MigrationPending` und der Message `The migration to v3 is blocked by the v2 dogu: <Grund>`.
 Der Operator prüft jede Minute erneut und startet die Migration, sobald die Ursache behoben ist.
+
+### Versionskompatibilität
+
+Legt das v2-Dogu Daten in einem geteilten Dogu ab, z. B. seine Datenbank in `postgresql`, übernehmen die Migrations-Jobs diese Daten aus dem geteilten v2-Dogu in das v3-Dogu.
+Dafür muss die Version im v3-Dogu zur Version im geteilten v2-Dogu passen.
+Passen die Versionen nicht zusammen, lassen sich die Daten nicht übernehmen und die Migration schlägt fehl.
+
+Vor der Migration müssen daher die Release Notes der Zielversion mit der installierten Version des geteilten Dogus abgeglichen werden.
 
 ### Konfiguration übertragen
 
@@ -159,6 +168,22 @@ Der Operator wiederholt die Migration nicht selbstständig.
 
 Die Daten gehen dabei nicht verloren: Secret und Claim `<dogu>-migration` sowie das Volume des v2-Dogus bleiben erhalten.
 
+### Migration fortsetzen
+
+Eine fehlgeschlagene Migration wird nicht neu begonnen, sondern fortgesetzt.
+Abgeschlossene Schritte wiederholt der Operator nicht.
+
+1. Die Message der Condition `Ready` lesen und in der [Tabelle der Fehlermeldungen](#fehlermeldungen) nachschlagen.
+   Weitere Hinweise liefert die [Fehleranalyse](#fehleranalyse).
+2. Die Ursache beheben.
+3. Die Migration fortsetzen.
+   Der Operator prüft die Migration erneut, sobald sich die Dogu-Ressource oder eine ihrer Ressourcen ändert,
+   z. B. `spec.version`, die sensible Konfiguration `<dogu>-config` oder das HelmRelease des Dogus.
+   Ist ein Migrations-Job fehlgeschlagen, müssen die [Migrations-Jobs neu gestartet](#migrations-jobs-neu-starten) werden.
+4. Den Fortschritt wie unter [Migration verfolgen](#migration-verfolgen) beobachten.
+
+### Fehlermeldungen
+
 | Message                                                                                    | Ursache / Lösung                                                                                                                                                                                                                           |
 |--------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `Migration job "<job>" failed: ...`                                                        | Ein Migrations-Job ist fehlgeschlagen. Logs des Jobs prüfen, Ursache beheben und [Migrations-Jobs neu starten](#migrations-jobs-neu-starten).                                                                                              |
@@ -169,7 +194,11 @@ Die Daten gehen dabei nicht verloren: Secret und Claim `<dogu>-migration` sowie 
 
 ### Migrations-Jobs neu starten
 
-Die Migrations-Jobs werden erneut ausgeführt, indem das HelmRelease des Dogus gelöscht wird:
+Die Migrations-Jobs werden erneut ausgeführt, indem das HelmRelease des Dogus gelöscht wird.
+
+> [!WARNING]
+> Nur solange das Dogu `MigrationFailed` ist und der Claim `<dogu>-migration` existiert.
+> Nach einer abgeschlossenen Migration kann das Löschen des HelmRelease zu Datenverlust führen.
 
 ```bash
 kubectl -n ecosystem delete helmrelease nexus
@@ -177,8 +206,29 @@ kubectl -n ecosystem delete helmrelease nexus
 
 Flux entfernt das Chart samt der fehlgeschlagenen Jobs, der Operator legt das HelmRelease neu an und die Jobs starten von vorn.
 Dadurch beginnt auch `migrationJobStartTimeout` neu.
+Je nach Chart entfernt Flux dabei auch die Volumes des v3-Dogus.
+Die Migrations-Jobs übernehmen die Daten erneut aus dem Claim `<dogu>-migration`.
 
 Lässt sich die Migration nicht abschließen, muss das Backup zurückgespielt werden.
+
+### Fehleranalyse
+
+Hinweise auf die Ursache finden sich an diesen Stellen, in der Reihenfolge der Migration:
+
+1. Conditions und Events des Dogus, siehe [Migration verfolgen](#migration-verfolgen).
+2. Logs der Migrations-Jobs.
+   Ein Job startet nach einem Fehler weitere Pods; die Logs aller Pods zeigt:
+   ```bash
+   kubectl -n ecosystem logs -l job-name=<job> --all-containers --prefix
+   ```
+3. Status des HelmRelease, wenn keine Migrations-Jobs erscheinen:
+   ```bash
+   kubectl -n ecosystem describe helmrelease nexus
+   ```
+4. Logs des Operators:
+   ```bash
+   kubectl -n ecosystem logs deployment/k8s-dogu-operator-controller-manager | grep nexus
+   ```
 
 ### Wichtige Hinweise
 
