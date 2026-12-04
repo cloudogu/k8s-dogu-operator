@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#420] Apply dogu v3 upgrade config: the value `upgrade` tells the chart to run its upgrade migration
 - [#422] Operation docs for dogu v3 upgrades
 
+### Fixed
+- [#420] Wait until the OCIRepository of a v3 dogu has processed its current generation instead of logging reconciler errors after a version change
+
 ## [v3.39.2] - 2026-11-27
 ### Fixed
 - [#412] Migrate v2 dogus without a volume to v3
