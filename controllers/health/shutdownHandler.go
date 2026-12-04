@@ -110,6 +110,8 @@ func (s *ShutdownHandler) handleV3(ctx context.Context, k8sClient client.Client)
 				v3beta1.ConditionUpdatePending,
 				v3beta1.ConditionSchemaValidationSkipped,
 				v3beta1.ConditionExportModeActive,
+				v3beta1.ConditionSuspended,
+				v3beta1.ConditionUpgradeValid,
 			} {
 				meta.SetStatusCondition(&current.Status.Conditions, metav1.Condition{
 					Type:               conditionType,

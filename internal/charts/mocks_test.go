@@ -9,7 +9,9 @@ import (
 	"sync"
 
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
+	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/values"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/flux"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 // Ensure that MockChartProvider does implement ChartProvider.
@@ -131,6 +133,156 @@ func (mock *MockChartProvider) GetChartArchiveCalls() []struct {
 	mock.lockGetChartArchive.RLock()
 	calls = mock.calls.GetChartArchive
 	mock.lockGetChartArchive.RUnlock()
+	return calls
+}
+
+// Ensure that mockValuesResolver does implement valuesResolver.
+// If this is not the case, regenerate this file with mockery.
+var _ valuesResolver = &mockValuesResolver{}
+
+// mockValuesResolver is a mock implementation of valuesResolver.
+//
+//	func TestSomethingThatUsesvaluesResolver(t *testing.T) {
+//
+//		// make and configure a mocked valuesResolver
+//		mockedvaluesResolver := &mockValuesResolver{
+//			ResolveFunc: func(ctx context.Context, dogu *v3beta1.Dogu) (values.Values, error) {
+//				panic("mock out the Resolve method")
+//			},
+//		}
+//
+//		// use mockedvaluesResolver in code that requires valuesResolver
+//		// and then make assertions.
+//
+//	}
+type mockValuesResolver struct {
+	// ResolveFunc mocks the Resolve method.
+	ResolveFunc func(ctx context.Context, dogu *v3beta1.Dogu) (values.Values, error)
+
+	// calls tracks calls to the methods.
+	calls struct {
+		// Resolve holds details about calls to the Resolve method.
+		Resolve []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Dogu is the dogu argument value.
+			Dogu *v3beta1.Dogu
+		}
+	}
+	lockResolve sync.RWMutex
+}
+
+// Resolve calls ResolveFunc.
+func (mock *mockValuesResolver) Resolve(ctx context.Context, dogu *v3beta1.Dogu) (values.Values, error) {
+	if mock.ResolveFunc == nil {
+		panic("mockValuesResolver.ResolveFunc: method is nil but valuesResolver.Resolve was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		Dogu *v3beta1.Dogu
+	}{
+		Ctx:  ctx,
+		Dogu: dogu,
+	}
+	mock.lockResolve.Lock()
+	mock.calls.Resolve = append(mock.calls.Resolve, callInfo)
+	mock.lockResolve.Unlock()
+	return mock.ResolveFunc(ctx, dogu)
+}
+
+// ResolveCalls gets all the calls that were made to Resolve.
+// Check the length with:
+//
+//	len(mockedvaluesResolver.ResolveCalls())
+func (mock *mockValuesResolver) ResolveCalls() []struct {
+	Ctx  context.Context
+	Dogu *v3beta1.Dogu
+} {
+	var calls []struct {
+		Ctx  context.Context
+		Dogu *v3beta1.Dogu
+	}
+	mock.lockResolve.RLock()
+	calls = mock.calls.Resolve
+	mock.lockResolve.RUnlock()
+	return calls
+}
+
+// Ensure that mockChartRenderer does implement chartRenderer.
+// If this is not the case, regenerate this file with mockery.
+var _ chartRenderer = &mockChartRenderer{}
+
+// mockChartRenderer is a mock implementation of chartRenderer.
+//
+//	func TestSomethingThatUseschartRenderer(t *testing.T) {
+//
+//		// make and configure a mocked chartRenderer
+//		mockedchartRenderer := &mockChartRenderer{
+//			RenderFunc: func(ctx context.Context, doguResource *v3beta1.Dogu, doguValues map[string]any) ([]*unstructured.Unstructured, error) {
+//				panic("mock out the Render method")
+//			},
+//		}
+//
+//		// use mockedchartRenderer in code that requires chartRenderer
+//		// and then make assertions.
+//
+//	}
+type mockChartRenderer struct {
+	// RenderFunc mocks the Render method.
+	RenderFunc func(ctx context.Context, doguResource *v3beta1.Dogu, doguValues map[string]any) ([]*unstructured.Unstructured, error)
+
+	// calls tracks calls to the methods.
+	calls struct {
+		// Render holds details about calls to the Render method.
+		Render []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// DoguResource is the doguResource argument value.
+			DoguResource *v3beta1.Dogu
+			// DoguValues is the doguValues argument value.
+			DoguValues map[string]any
+		}
+	}
+	lockRender sync.RWMutex
+}
+
+// Render calls RenderFunc.
+func (mock *mockChartRenderer) Render(ctx context.Context, doguResource *v3beta1.Dogu, doguValues map[string]any) ([]*unstructured.Unstructured, error) {
+	if mock.RenderFunc == nil {
+		panic("mockChartRenderer.RenderFunc: method is nil but chartRenderer.Render was just called")
+	}
+	callInfo := struct {
+		Ctx          context.Context
+		DoguResource *v3beta1.Dogu
+		DoguValues   map[string]any
+	}{
+		Ctx:          ctx,
+		DoguResource: doguResource,
+		DoguValues:   doguValues,
+	}
+	mock.lockRender.Lock()
+	mock.calls.Render = append(mock.calls.Render, callInfo)
+	mock.lockRender.Unlock()
+	return mock.RenderFunc(ctx, doguResource, doguValues)
+}
+
+// RenderCalls gets all the calls that were made to Render.
+// Check the length with:
+//
+//	len(mockedchartRenderer.RenderCalls())
+func (mock *mockChartRenderer) RenderCalls() []struct {
+	Ctx          context.Context
+	DoguResource *v3beta1.Dogu
+	DoguValues   map[string]any
+} {
+	var calls []struct {
+		Ctx          context.Context
+		DoguResource *v3beta1.Dogu
+		DoguValues   map[string]any
+	}
+	mock.lockRender.RLock()
+	calls = mock.calls.Render
+	mock.lockRender.RUnlock()
 	return calls
 }
 
