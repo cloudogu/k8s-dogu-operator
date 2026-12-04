@@ -16,24 +16,51 @@ import (
 
 const (
 	messageNotSuspended         = "HelmRelease reconciliation is enabled"
-	messagePVCResizeInProgress  = "HelmRelease reconciliation is suspended while a PVC resize is in progress"
 	messageDoguStopped          = "HelmRelease reconciliation is suspended because the Dogu is stopped"
 	messageReconciliationPaused = "HelmRelease reconciliation is suspended because spec.pauseReconciliation is set"
 )
 
 // SuspendHelmReleaseStep ensures the HelmRelease is suspended under certain conditions.
+// A stopped or paused dogu always suspends the HelmRelease; further reasons are configured as predicates.
 type SuspendHelmReleaseStep struct {
 	k8sClient     K8sClient
 	eventRecorder EventRecorder
-	resizePlanner ResizePlanner
+	predicates    []suspendPredicate
+	// conditionOnSuspendOnly leaves the Suspended condition untouched unless the step suspends the HelmRelease.
+	conditionOnSuspendOnly bool
 }
 
-func NewSuspendHelmReleaseStep(k8sClient K8sClient, resizePlanner *VolumeResizePlanner, recorder EventRecorder) *SuspendHelmReleaseStep {
-	return &SuspendHelmReleaseStep{
+// SuspendHelmReleaseOption configures a SuspendHelmReleaseStep.
+type SuspendHelmReleaseOption func(*SuspendHelmReleaseStep)
+
+// WithSuspendPredicates adds reasons to suspend the HelmRelease. They are asked in the given order after
+// the stopped and paused checks, and the first one deciding to suspend determines the reason.
+func WithSuspendPredicates(predicates ...suspendPredicate) SuspendHelmReleaseOption {
+	return func(step *SuspendHelmReleaseStep) {
+		step.predicates = append(step.predicates, predicates...)
+	}
+}
+
+// WithConditionOnSuspendOnly lets the step write the Suspended condition only when it suspends the HelmRelease.
+// Without a reason to suspend, it leaves the condition to a later instance of the step,
+// so two instances in one use-case do not overwrite each other's condition on every reconcile.
+func WithConditionOnSuspendOnly() SuspendHelmReleaseOption {
+	return func(step *SuspendHelmReleaseStep) {
+		step.conditionOnSuspendOnly = true
+	}
+}
+
+func NewSuspendHelmReleaseStep(k8sClient K8sClient, recorder EventRecorder, opts ...SuspendHelmReleaseOption) *SuspendHelmReleaseStep {
+	step := &SuspendHelmReleaseStep{
 		k8sClient:     k8sClient,
 		eventRecorder: recorder,
-		resizePlanner: resizePlanner,
 	}
+
+	for _, opt := range opts {
+		opt(step)
+	}
+
+	return step
 }
 
 type desiredState struct {
@@ -62,6 +89,10 @@ func (shr *SuspendHelmReleaseStep) Run(ctx context.Context, doguResource *doguv3
 }
 
 func (shr *SuspendHelmReleaseStep) suspendOrRelease(ctx context.Context, doguResource *doguv3.Dogu, helmRelease *flux.HelmRelease, targetState desiredState) stepsv3.StepResult {
+	if shr.conditionOnSuspendOnly && !targetState.suspendHelmRelease {
+		return stepsv3.Continue()
+	}
+
 	err := shr.setSuspendValueOfHelmRelease(ctx, helmRelease, targetState.suspendHelmRelease)
 	if err != nil {
 		return stepsv3.RequeueWithError(err, doguv3.ReasonReconciliationPaused)
@@ -102,16 +133,19 @@ func (shr *SuspendHelmReleaseStep) expectedState(ctx context.Context, doguResour
 		}, nil
 	}
 
-	plan, err := shr.resizePlanner.Plan(ctx, doguResource)
-	if err != nil {
-		return desiredState{}, fmt.Errorf("failed to check PVC resize requirements: %w", err)
-	}
-	if plan.HasWork() {
-		return desiredState{
-			suspendHelmRelease: true,
-			reason:             doguv3.ReasonPVCResizeInProgress,
-			message:            messagePVCResizeInProgress,
-		}, nil
+	for _, predicate := range shr.predicates {
+		decision, err := predicate.ShouldSuspend(ctx, doguResource)
+		if err != nil {
+			return desiredState{}, fmt.Errorf("failed to decide on suspending HelmRelease: %w", err)
+		}
+
+		if decision.Suspend {
+			return desiredState{
+				suspendHelmRelease: true,
+				reason:             decision.Reason,
+				message:            decision.Message,
+			}, nil
+		}
 	}
 
 	return desiredState{

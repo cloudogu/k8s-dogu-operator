@@ -11,18 +11,23 @@ import (
 
 // DoguChangeHandler decides from the state of the cluster whether a dogu is installed or changed
 // the regular way or has to be migrated from v2, and hands it to the matching use-case.
+// A version change is a regular change, whose upgrade the install-or-change use-case validates.
 type DoguChangeHandler struct {
-	detector         MigrationDetector
-	installUseCase   *DoguUseCase
-	migrationUseCase *DoguUseCase
+	migrationDetector MigrationDetector
+	installUseCase    *DoguUseCase
+	migrationUseCase  *DoguUseCase
 }
 
-func NewDoguChangeHandler(detector MigrationDetector, installUseCase, migrationUseCase *DoguUseCase) *DoguChangeHandler {
-	return &DoguChangeHandler{detector: detector, installUseCase: installUseCase, migrationUseCase: migrationUseCase}
+func NewDoguChangeHandler(migrationDetector MigrationDetector, installUseCase, migrationUseCase *DoguUseCase) *DoguChangeHandler {
+	return &DoguChangeHandler{
+		migrationDetector: migrationDetector,
+		installUseCase:    installUseCase,
+		migrationUseCase:  migrationUseCase,
+	}
 }
 
 func (r *DoguChangeHandler) HandleUntilApplied(ctx context.Context, doguResource *v3beta1.Dogu) (time.Duration, error) {
-	state, err := r.detector.Detect(ctx, doguResource)
+	state, err := r.migrationDetector.Detect(ctx, doguResource)
 	if err != nil {
 		return 0, fmt.Errorf("failed to detect migration state of dogu %q: %w", doguResource.Name, err)
 	}

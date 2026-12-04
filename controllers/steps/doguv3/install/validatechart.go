@@ -1,7 +1,6 @@
 package install
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,7 +8,6 @@ import (
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
 	stepsv3 "github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/pvc"
-	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/values"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/logging"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -31,15 +29,15 @@ const (
 // ConditionValid so no HelmRelease is produced.
 type ValidateChartStep struct {
 	chartService  chartService
-	assembler     valueAssembler
+	resolver      valuesResolver
 	resizeChecker ResizeChecker
 	k8sClient     K8sClient
 }
 
-func NewValidateChartStep(chartService chartService, assembler valueAssembler, resizeChecker ResizeChecker, k8sClient K8sClient) *ValidateChartStep {
+func NewValidateChartStep(chartService chartService, resolver valuesResolver, resizeChecker ResizeChecker, k8sClient K8sClient) *ValidateChartStep {
 	return &ValidateChartStep{
 		chartService:  chartService,
-		assembler:     assembler,
+		resolver:      resolver,
 		resizeChecker: resizeChecker,
 		k8sClient:     k8sClient,
 	}
@@ -51,32 +49,15 @@ func (vcs *ValidateChartStep) Run(ctx context.Context, doguResource *v3beta1.Dog
 		return stepsv3.Continue()
 	}
 
-	valuesMeta, _, err := vcs.chartService.DoguMetaValues(ctx, doguResource)
+	resolvedValues, err := vcs.resolver.Resolve(ctx, doguResource)
 	if err != nil {
-		return stepsv3.RequeueWithError(fmt.Errorf("failed to get dogu meta values for dogu %s/%s: %w", doguResource.Namespace, doguResource.Name, err), v3beta1.ReasonInstalling)
-	}
-
-	runtimePatchTemplate, found, err := vcs.chartService.RuntimePatchTemplate(ctx, doguResource)
-	if err != nil {
-		return stepsv3.RequeueWithError(fmt.Errorf("failed to retrieve runtime patch template for dogu %s/%s: %w", doguResource.Namespace, doguResource.Name, err), v3beta1.ReasonInstalling)
-	}
-
-	isEmpty := len(bytes.TrimSpace(runtimePatchTemplate)) == 0
-	emptyPatchFileExists := found && isEmpty
-	if emptyPatchFileExists {
-		err := fmt.Errorf("%s must not be empty for dogu %s/%s", values.RuntimePatchTemplateFileName, doguResource.Namespace, doguResource.Name)
-		return stepsv3.RequeueWithError(err, v3beta1.ReasonInstalling)
-	}
-
-	assembledValues, err := vcs.assembler.Assemble(ctx, doguResource, valuesMeta, runtimePatchTemplate)
-	if err != nil {
-		return stepsv3.RequeueWithError(fmt.Errorf("failed to assemble values for dogu %s/%s: %w", doguResource.Namespace, doguResource.Name, err), v3beta1.ReasonInstalling)
+		return stepsv3.RequeueWithError(fmt.Errorf("failed to resolve values for dogu %s/%s: %w", doguResource.Namespace, doguResource.Name, err), v3beta1.ReasonInstalling)
 	}
 
 	// Record whether schema validation is skipped and, unless skipped, validate the values.
 	schemaSkippedChanged := vcs.setSchemaValidationSkippedCondition(doguResource)
 	if !doguResource.Spec.SkipSchemaValidation {
-		if vErr := vcs.chartService.ValidateValues(ctx, doguResource, assembledValues); vErr != nil {
+		if vErr := vcs.chartService.ValidateValues(ctx, doguResource, resolvedValues); vErr != nil {
 			msg := fmt.Sprintf("values do not satisfy the chart schema: %v", vErr)
 
 			return vcs.abort(ctx, doguResource, schemaSkippedChanged, v3beta1.ReasonSchemaInvalid, msg)
@@ -85,7 +66,7 @@ func (vcs *ValidateChartStep) Run(ctx context.Context, doguResource *v3beta1.Dog
 		logging.Debug(ctx, "Successfully validated values against schema for dogu", "dogu", doguResource.Spec.Name)
 	}
 
-	rendered, rErr := vcs.chartService.Render(ctx, doguResource, assembledValues)
+	rendered, rErr := vcs.chartService.Render(ctx, doguResource, resolvedValues)
 	if rErr != nil {
 		msg := fmt.Sprintf("chart could not be rendered: %v", rErr)
 		return vcs.abort(ctx, doguResource, schemaSkippedChanged, ReasonRenderFailed, msg)

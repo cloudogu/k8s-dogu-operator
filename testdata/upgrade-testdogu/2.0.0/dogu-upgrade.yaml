@@ -1,0 +1,6 @@
+# Upgrades to 2.0.0 run the pre-upgrade hook, which Helm waits for within helmTimeout.
+upgrades:
+  - from: ">=1.0.0 <2.0.0"
+    to: "2.0.0"
+    isMigration: true
+    helmTimeout: 5m

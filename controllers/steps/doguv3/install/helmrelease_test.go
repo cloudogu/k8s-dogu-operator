@@ -2,7 +2,6 @@ package install
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -27,101 +26,45 @@ import (
 )
 
 func Test_combineValues(t *testing.T) {
-	t.Run("should combine values from without error", func(t *testing.T) {
+	t.Run("should serialize the resolved values", func(t *testing.T) {
 		// given
 		inputDogu := &doguv3.Dogu{}
-		assembledDoguValues := values3.Values{"foo": "bar", "fqdn": "example.invalid", "logging": "error"}
-		valueAsmMock := newMockValueAssembler(t)
-		var doguMetadataValues []byte
-		doguValuesMetadataSvcMock := newMockChartService(t)
-		doguValuesMetadataSvcMock.EXPECT().DoguMetaValues(testCtx, inputDogu).Return(doguMetadataValues, true, nil)
-		doguValuesMetadataSvcMock.EXPECT().RuntimePatchTemplate(testCtx, inputDogu).Return(nil, false, nil)
-		valueAsmMock.EXPECT().Assemble(testCtx, inputDogu, doguMetadataValues, []byte(nil)).Return(assembledDoguValues, nil)
+		resolver := newMockValuesResolver(t)
+		resolver.EXPECT().Resolve(testCtx, inputDogu).Return(values3.Values{"foo": "bar", "fqdn": "example.invalid", "logging": "error"}, nil)
 
 		// when
-		actual, err := combineValues(testCtx, inputDogu, doguValuesMetadataSvcMock, valueAsmMock)
+		actual, err := combineValues(testCtx, inputDogu, resolver)
 
 		// then
 		require.NoError(t, err)
-		expectedVal := values3.Values{"foo": "bar", "fqdn": "example.invalid", "logging": "error"}
-		expectedBytes, err := json.Marshal(expectedVal)
-		expectedJson := apiext.JSON{Raw: expectedBytes}
-		assert.Equal(t, expectedJson, *actual)
+		assert.JSONEq(t, `{"foo":"bar","fqdn":"example.invalid","logging":"error"}`, string(actual.Raw))
 	})
 
-	t.Run("should fail on dogu metadata value service retrieval", func(t *testing.T) {
+	t.Run("should fail to resolve the values", func(t *testing.T) {
 		// given
 		inputDogu := &doguv3.Dogu{}
-		valueAsmMock := newMockValueAssembler(t)
-		doguValuesMetadataSvcMock := newMockChartService(t)
-		doguValuesMetadataSvcMock.EXPECT().DoguMetaValues(testCtx, inputDogu).Return(nil, false, assert.AnError)
+		resolver := newMockValuesResolver(t)
+		resolver.EXPECT().Resolve(testCtx, inputDogu).Return(nil, assert.AnError)
 
 		// when
-		_, err := combineValues(testCtx, inputDogu, doguValuesMetadataSvcMock, valueAsmMock)
+		_, err := combineValues(testCtx, inputDogu, resolver)
 
 		// then
-		require.Error(t, err)
-		assert.ErrorContains(t, err, "failed to retrieve dogu metadata values: ")
+		require.ErrorIs(t, err, assert.AnError)
 	})
 
-	t.Run("should fail on dogu value assembly", func(t *testing.T) {
+	t.Run("should fail to serialize the values", func(t *testing.T) {
 		// given
 		inputDogu := &doguv3.Dogu{}
-		var doguMetadataValues []byte
-		doguValuesMetadataSvcMock := newMockChartService(t)
-		doguValuesMetadataSvcMock.EXPECT().DoguMetaValues(testCtx, inputDogu).Return(doguMetadataValues, true, nil)
-		doguValuesMetadataSvcMock.EXPECT().RuntimePatchTemplate(testCtx, inputDogu).Return(nil, false, nil)
-		valueAsmMock := newMockValueAssembler(t)
-		valueAsmMock.EXPECT().Assemble(testCtx, inputDogu, doguMetadataValues, []byte(nil)).Return(nil, assert.AnError)
+		resolver := newMockValuesResolver(t)
+		resolver.EXPECT().Resolve(testCtx, inputDogu).Return(values3.Values{"invalid": func() {}}, nil)
 
 		// when
-		_, err := combineValues(testCtx, inputDogu, doguValuesMetadataSvcMock, valueAsmMock)
+		_, err := combineValues(testCtx, inputDogu, resolver)
 
 		// then
-		require.Error(t, err)
-		assert.ErrorContains(t, err, "failed to assemble dogu values: ")
+		require.ErrorContains(t, err, "failed to serialize dogu values")
 	})
-}
-
-func TestCombineValues_PatchRetrieval(t *testing.T) {
-	for _, tt := range []struct {
-		name          string
-		found         bool
-		source        []byte
-		retrievalErr  error
-		errorContains string
-	}{
-		{name: "absent file is optional"},
-		{name: "present nil file fails", found: true, errorContains: "runtime-patch-tpl.yaml must not be empty"},
-		{name: "present empty file fails", found: true, source: []byte{}, errorContains: "runtime-patch-tpl.yaml must not be empty"},
-		{name: "present whitespace file fails", found: true, source: []byte("\t\n    "), errorContains: "runtime-patch-tpl.yaml must not be empty"},
-		{name: "present YAML remains present", found: true, source: []byte("---\nkey: value")},
-		{name: "retrieval error stops assembly", retrievalErr: assert.AnError, errorContains: "failed to retrieve runtime patch template"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			dogu := &doguv3.Dogu{}
-			service := newMockChartService(t)
-			service.EXPECT().DoguMetaValues(testCtx, dogu).Return(nil, false, nil).Once()
-			service.EXPECT().RuntimePatchTemplate(testCtx, dogu).Return(tt.source, tt.found, tt.retrievalErr).Once()
-			assembler := newMockValueAssembler(t)
-			if tt.errorContains == "" {
-				assembler.EXPECT().Assemble(testCtx, dogu, []byte(nil), tt.source).Return(values3.Values{}, nil).Once()
-			}
-
-			got, err := combineValues(testCtx, dogu, service, assembler)
-
-			if tt.errorContains != "" {
-				require.ErrorContains(t, err, tt.errorContains)
-				if tt.retrievalErr != nil {
-					assert.ErrorIs(t, err, tt.retrievalErr)
-				}
-				assert.Nil(t, got)
-			} else {
-				require.NoError(t, err)
-				assert.Equal(t, `{}`, string(got.Raw))
-			}
-		})
-	}
 }
 
 func Test_configureHelmRelease(t *testing.T) {
@@ -316,15 +259,14 @@ func TestNewEnsureHelmReleaseStep(t *testing.T) {
 		DoguHelmRetryInterval:          1 * time.Second,
 		DoguHelmReconciliationInterval: 2 * time.Minute,
 	}
-	valueService := newMockChartService(t)
-	assembler := newMockValueAssembler(t)
+	resolver := newMockValuesResolver(t)
 	recorder := NewMockEventRecorder(t)
 
-	step := NewEnsureHelmReleaseStep(k8sClient, operatorConfig, valueService, assembler, recorder)
+	step := NewEnsureHelmReleaseStep(k8sClient, operatorConfig, resolver, recorder)
 
 	assert.NotNil(t, step)
 	assert.Equal(t, k8sClient, step.k8sClient)
-	assert.Equal(t, valueService, step.chartService)
+	assert.Equal(t, resolver, step.resolver)
 	assert.Equal(t, recorder, step.eventRecorder)
 	assert.Equal(t, metav1.Duration{Duration: 1 * time.Second}, step.retryInterval)
 	assert.Equal(t, metav1.Duration{Duration: 2 * time.Minute}, step.helmReconcileInterval)
@@ -332,7 +274,7 @@ func TestNewEnsureHelmReleaseStep(t *testing.T) {
 }
 
 func TestNewEnsureHelmReleaseStep_WithoutWait(t *testing.T) {
-	step := NewEnsureHelmReleaseStep(NewMockK8sClient(t), &config.OperatorConfig{}, newMockChartService(t), newMockValueAssembler(t), NewMockEventRecorder(t), WithoutWait())
+	step := NewEnsureHelmReleaseStep(NewMockK8sClient(t), &config.OperatorConfig{}, newMockValuesResolver(t), NewMockEventRecorder(t), WithoutWait())
 
 	assert.True(t, step.disableWait)
 }
@@ -351,23 +293,15 @@ func TestEnsureHelmReleaseStep_Run_DisableWait(t *testing.T) {
 			Version:       "1.2.3",
 		},
 	}
-	globalConfig := core.ConfigMap{
-		Namespace: "namespace",
-		Name:      "global-config",
-		Data: map[string]string{
-			"config.yaml": "{}",
-		},
-	}
 
 	run := func(t *testing.T, disableWait bool, objects ...client.Object) *fluxhelm.HelmRelease {
 		t.Helper()
-		k8sClient := fake.NewClientBuilder().WithScheme(testScheme).WithObjects(append(objects, &globalConfig)...).Build()
-		service := newMockChartService(t)
-		service.EXPECT().DoguMetaValues(mock.Anything, doguResource).Return(nil, false, nil)
-		service.EXPECT().RuntimePatchTemplate(mock.Anything, doguResource).Return(nil, false, nil)
+		k8sClient := fake.NewClientBuilder().WithScheme(testScheme).WithObjects(objects...).Build()
+		resolver := newMockValuesResolver(t)
+		resolver.EXPECT().Resolve(mock.Anything, doguResource).Return(values3.Values{}, nil)
 		recorder := NewMockEventRecorder(t)
 		recorder.EXPECT().Event(doguResource, core.EventTypeNormal, doguv3.ConditionChartAvailable, mock.Anything)
-		step := &EnsureHelmReleaseStep{k8sClient: k8sClient, chartService: service, eventRecorder: recorder, assembler: values3.NewAssembler(k8sClient), disableWait: disableWait}
+		step := &EnsureHelmReleaseStep{k8sClient: k8sClient, resolver: resolver, eventRecorder: recorder, disableWait: disableWait}
 
 		result := step.Run(t.Context(), doguResource)
 
@@ -416,38 +350,31 @@ func TestEnsureHelmReleaseStep_Run(t *testing.T) {
 			Version:       "1.2.3",
 		},
 	}
-	globalConfig := core.ConfigMap{
-		Namespace: "namespace",
-		Name:      "global-config",
-		Data: map[string]string{
-			"config.yaml": "{}",
-		},
-	}
 
 	tests := []struct {
 		name       string
-		setupMocks func(*testing.T) (K8sClient, chartService, EventRecorder)
+		setupMocks func(*testing.T) (K8sClient, valuesResolver, EventRecorder)
 		want       v3steps.StepResult
 	}{
 		{
-			name: "should retry on failing value assembling",
-			setupMocks: func(*testing.T) (K8sClient, chartService, EventRecorder) {
+			name: "should retry on failing value resolution",
+			setupMocks: func(*testing.T) (K8sClient, valuesResolver, EventRecorder) {
 				k8sClient := NewMockK8sClient(t)
-				metaValueService := newMockChartService(t)
-				metaValueService.EXPECT().DoguMetaValues(mock.Anything, doguResource).Return(nil, false, assert.AnError)
-				return k8sClient, metaValueService, nil
+				resolver := newMockValuesResolver(t)
+				resolver.EXPECT().Resolve(mock.Anything, doguResource).Return(nil, assert.AnError)
+				return k8sClient, resolver, nil
 			},
 			want: v3steps.StepResult{
-				Err:          fmt.Errorf("failed to prepare HelmRelease values for dogu namespace/dogu: %w", fmt.Errorf("failed to retrieve dogu metadata values: %w", assert.AnError)),
+				Err:          fmt.Errorf("failed to prepare HelmRelease values for dogu namespace/dogu: %w", assert.AnError),
 				ReadyReason:  "Installing",
-				ReadyMessage: "failed to prepare HelmRelease values for dogu namespace/dogu: failed to retrieve dogu metadata values: assert.AnError general error for testing",
+				ReadyMessage: "failed to prepare HelmRelease values for dogu namespace/dogu: assert.AnError general error for testing",
 				Continue:     false,
 			},
 		},
 		{
 			name: "should retry on failing create or patch",
-			setupMocks: func(*testing.T) (K8sClient, chartService, EventRecorder) {
-				fakeClient := fake.NewClientBuilder().WithScheme(testScheme).WithObjects(&globalConfig).Build()
+			setupMocks: func(*testing.T) (K8sClient, valuesResolver, EventRecorder) {
+				fakeClient := fake.NewClientBuilder().WithScheme(testScheme).Build()
 				k8sClient := NewMockK8sClient(t)
 				k8sClient.EXPECT().Scheme().Return(testScheme)
 				k8sClient.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
@@ -455,10 +382,9 @@ func TestEnsureHelmReleaseStep_Run(t *testing.T) {
 				})
 				k8sClient.EXPECT().Create(mock.Anything, mock.Anything, mock.Anything).Return(assert.AnError)
 
-				service := newMockChartService(t)
-				service.EXPECT().DoguMetaValues(mock.Anything, doguResource).Return(nil, false, nil)
-				service.EXPECT().RuntimePatchTemplate(mock.Anything, doguResource).Return(nil, false, nil)
-				return k8sClient, service, nil
+				resolver := newMockValuesResolver(t)
+				resolver.EXPECT().Resolve(mock.Anything, doguResource).Return(values3.Values{}, nil)
+				return k8sClient, resolver, nil
 			},
 			want: v3steps.StepResult{
 				Err:          fmt.Errorf("failed to createOrPatch HelmRelease \"dogu\": %w", assert.AnError),
@@ -469,31 +395,29 @@ func TestEnsureHelmReleaseStep_Run(t *testing.T) {
 		},
 		{
 			name: "should continue on successful creation of helm release",
-			setupMocks: func(t *testing.T) (K8sClient, chartService, EventRecorder) {
-				k8sClient := fake.NewClientBuilder().WithScheme(testScheme).WithObjects(&globalConfig).Build()
-				service := newMockChartService(t)
-				service.EXPECT().DoguMetaValues(mock.Anything, doguResource).Return(nil, false, nil)
-				service.EXPECT().RuntimePatchTemplate(mock.Anything, doguResource).Return(nil, false, nil)
+			setupMocks: func(t *testing.T) (K8sClient, valuesResolver, EventRecorder) {
+				k8sClient := fake.NewClientBuilder().WithScheme(testScheme).Build()
+				resolver := newMockValuesResolver(t)
+				resolver.EXPECT().Resolve(mock.Anything, doguResource).Return(values3.Values{}, nil)
 				recorder := NewMockEventRecorder(t)
 				recorder.EXPECT().Event(doguResource, core.EventTypeNormal, doguv3.ConditionChartAvailable, "HelmRelease created")
-				return k8sClient, service, recorder
+				return k8sClient, resolver, recorder
 			},
 			want: v3steps.Continue(),
 		},
 		{
 			name: "should continue on successful update of existing helm release",
-			setupMocks: func(t *testing.T) (K8sClient, chartService, EventRecorder) {
+			setupMocks: func(t *testing.T) (K8sClient, valuesResolver, EventRecorder) {
 				release := fluxhelm.HelmRelease{
 					Name:      "dogu",
 					Namespace: "namespace",
 				}
-				k8sClient := fake.NewClientBuilder().WithScheme(testScheme).WithObjects(&globalConfig, &release).Build()
-				service := newMockChartService(t)
-				service.EXPECT().DoguMetaValues(mock.Anything, doguResource).Return(nil, false, nil)
-				service.EXPECT().RuntimePatchTemplate(mock.Anything, doguResource).Return(nil, false, nil)
+				k8sClient := fake.NewClientBuilder().WithScheme(testScheme).WithObjects(&release).Build()
+				resolver := newMockValuesResolver(t)
+				resolver.EXPECT().Resolve(mock.Anything, doguResource).Return(values3.Values{}, nil)
 				recorder := NewMockEventRecorder(t)
 				recorder.EXPECT().Event(doguResource, core.EventTypeNormal, doguv3.ConditionChartAvailable, "HelmRelease updated")
-				return k8sClient, service, recorder
+				return k8sClient, resolver, recorder
 			},
 			want: v3steps.Continue(),
 		},
@@ -501,12 +425,57 @@ func TestEnsureHelmReleaseStep_Run(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			k8sClient, metaValueService, recorder := test.setupMocks(t)
-			step := &EnsureHelmReleaseStep{k8sClient: k8sClient, chartService: metaValueService, eventRecorder: recorder, assembler: values3.NewAssembler(k8sClient)}
+			k8sClient, resolver, recorder := test.setupMocks(t)
+			step := &EnsureHelmReleaseStep{k8sClient: k8sClient, resolver: resolver, eventRecorder: recorder}
 
 			result := step.Run(t.Context(), doguResource)
 
 			assert.Equal(t, test.want, result)
 		})
 	}
+}
+
+func TestEnsureHelmReleaseStep_Run_ReleaseModifier(t *testing.T) {
+	testScheme := runtime.NewScheme()
+	_ = core.AddToScheme(testScheme)
+	_ = doguv3.AddToScheme(testScheme)
+	_ = fluxhelm.AddToScheme(testScheme)
+
+	run := func(t *testing.T, modifier releaseModifier) (v3steps.StepResult, client.Client) {
+		t.Helper()
+		doguResource := newTestDogu(false, false)
+		k8sClient := fake.NewClientBuilder().WithScheme(testScheme).WithObjects(doguResource).Build()
+		resolver := newMockValuesResolver(t)
+		resolver.EXPECT().Resolve(mock.Anything, doguResource).Return(values3.Values{}, nil)
+		recorder := NewMockEventRecorder(t)
+		recorder.EXPECT().Event(doguResource, core.EventTypeNormal, doguv3.ConditionChartAvailable, mock.Anything).Maybe()
+		step := NewEnsureHelmReleaseStep(k8sClient, &config.OperatorConfig{}, resolver, recorder, WithReleaseModifier(modifier))
+
+		return step.Run(t.Context(), doguResource), k8sClient
+	}
+
+	t.Run("applies the modifier to the HelmRelease it creates", func(t *testing.T) {
+		modifier := newMockReleaseModifier(t)
+		modifier.EXPECT().Modify(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ *doguv3.Dogu, release *fluxhelm.HelmRelease) error {
+			release.Spec.Upgrade.Timeout = &metav1.Duration{Duration: time.Minute}
+			return nil
+		})
+
+		result, k8sClient := run(t, modifier)
+
+		require.Equal(t, v3steps.Continue(), result)
+		release := &fluxhelm.HelmRelease{}
+		require.NoError(t, k8sClient.Get(t.Context(), client.ObjectKey{Namespace: "namespace", Name: "dogu"}, release))
+		assert.Equal(t, &metav1.Duration{Duration: time.Minute}, release.Spec.Upgrade.Timeout)
+	})
+
+	t.Run("requeues if the modifier fails", func(t *testing.T) {
+		modifier := newMockReleaseModifier(t)
+		modifier.EXPECT().Modify(mock.Anything, mock.Anything, mock.Anything).Return(assert.AnError)
+
+		result, _ := run(t, modifier)
+
+		require.ErrorIs(t, result.Err, assert.AnError)
+		assert.Equal(t, doguv3.ReasonInstalling, result.ReadyReason)
+	})
 }
