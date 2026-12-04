@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - [#420] Wait until the OCIRepository of a v3 dogu has processed its current generation instead of logging reconciler errors after a version change
+- [#420] Set the condition `Suspended` of v3 dogus to unknown when the operator shuts down, like all other conditions
 
 ## [v3.39.2] - 2026-11-27
 ### Fixed

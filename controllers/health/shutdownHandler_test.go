@@ -101,6 +101,7 @@ func assertV3Unknown(t *testing.T, c client.Client, name string) {
 		v3beta1.ConditionUpdatePending,
 		v3beta1.ConditionSchemaValidationSkipped,
 		v3beta1.ConditionExportModeActive,
+		v3beta1.ConditionSuspended,
 		v3beta1.ConditionUpgradeValid,
 	} {
 		expectedConditions = append(expectedConditions, metav1.Condition{
