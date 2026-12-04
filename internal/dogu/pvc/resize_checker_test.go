@@ -423,14 +423,50 @@ func TestResizeChecker_CheckErrors(t *testing.T) {
 		assert.Empty(t, result.ResizeRequests)
 	})
 
-	t.Run("rejects a live PVC that is not bound", func(t *testing.T) {
+	t.Run("rejects growing a live PVC that is not bound", func(t *testing.T) {
 		live := newPVC("data", "1Gi", nil)
 		live.Status.Phase = corev1.ClaimPending
 		checker := NewResizeChecker(fake.NewClientBuilder().WithObjects(live).Build())
 
 		result, err := checker.Check(ctx, testNamespace, renderedObjects(t, newPVC("data", "2Gi", nil)))
 
-		require.ErrorContains(t, err, "live PVC \"ecosystem/data\" is not bound")
+		require.ErrorContains(t, err, "live PVC \"ecosystem/data\" is not bound and cannot grow yet")
+		assert.Empty(t, result.ResizeRequests)
+	})
+
+	t.Run("accepts a live PVC that is not bound at the desired size", func(t *testing.T) {
+		live := newPVC("data", "1Gi", nil)
+		live.Status = corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimPending}
+		checker := NewResizeChecker(fake.NewClientBuilder().WithObjects(live).Build())
+
+		result, err := checker.Check(ctx, testNamespace, renderedObjects(t, newPVC("data", "1Gi", nil)))
+
+		require.NoError(t, err)
+		assert.Empty(t, result.ResizeRequests)
+		assert.Empty(t, result.InProgress)
+	})
+
+	t.Run("accepts a StatefulSet PVC that is not bound at the desired size", func(t *testing.T) {
+		live := newPVC("data-postgres-0", "1Gi", nil)
+		live.Status = corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimPending}
+		checker := NewResizeChecker(fake.NewClientBuilder().WithObjects(live).Build())
+
+		result, err := checker.Check(ctx, testNamespace, renderedObjects(t, newStatefulSet("postgres", ptr.To[int32](1), 0, newPVC("data", "1Gi", nil))))
+
+		require.NoError(t, err)
+		assert.Empty(t, result.ResizeRequests)
+		assert.Empty(t, result.InProgress)
+	})
+
+	t.Run("rejects shrinking a live PVC that is not bound", func(t *testing.T) {
+		live := newPVC("data", "2Gi", nil)
+		live.Status = corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimPending}
+		checker := NewResizeChecker(fake.NewClientBuilder().WithObjects(live).Build())
+
+		result, err := checker.Check(ctx, testNamespace, renderedObjects(t, newPVC("data", "1Gi", nil)))
+
+		var shrinkError *VolumeShrinkError
+		require.ErrorAs(t, err, &shrinkError)
 		assert.Empty(t, result.ResizeRequests)
 	})
 

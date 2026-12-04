@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - [#422] Operation docs for dogu v3 upgrades
 
+### Fixed
+- [#429] Accept unbound PVCs at the desired size, e.g. restored PVCs that wait for their workload, instead of blocking the dogu installation
+
 ## [v3.39.2] - 2026-11-27
 ### Fixed
 - [#412] Migrate v2 dogus without a volume to v3
