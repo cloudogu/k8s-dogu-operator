@@ -1,0 +1,9 @@
+images:
+  busybox: busybox:1.37
+# Set by the dogu operator on every reconcile; isMigration is true only during a mandatory upgrade with
+# upgrade migration. The defaults keep the templates renderable without the operator, e.g. when the dogu registry
+# renders the chart to derive the dogu descriptor.
+upgrade:
+  isMigration: false
+  from: ""
+  to: ""

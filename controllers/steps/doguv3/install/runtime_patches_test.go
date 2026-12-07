@@ -17,7 +17,6 @@ import (
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/flux"
 	helmflux "github.com/fluxcd/helm-controller/api/v2"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 	helmchart "helm.sh/helm/v3/pkg/chart"
@@ -46,6 +45,17 @@ func (a runtimeChartArchive) ArtifactDigest(context.Context, *v3beta1.Dogu) (str
 
 func (a runtimeChartArchive) GetChartArchive(context.Context, *v3beta1.Dogu) ([]byte, error) {
 	return a, nil
+}
+
+// runtimePatchChart is a chart whose only value file is the given runtime patch template.
+type runtimePatchChart []byte
+
+func (c runtimePatchChart) DoguMetaValues(context.Context, *v3beta1.Dogu) ([]byte, bool, error) {
+	return nil, false, nil
+}
+
+func (c runtimePatchChart) RuntimePatchTemplate(context.Context, *v3beta1.Dogu) ([]byte, bool, error) {
+	return c, true, nil
 }
 
 // TestRuntimePatchesHelmRelease exercises the real archive/service/assembler/validator path,
@@ -129,8 +139,8 @@ data:
 	service := charts.NewService(archive, &rest.Config{}, chartutil.DefaultCapabilities, flux.NewHelmReleaseReader(cl, kubernetesfake.NewClientset()))
 	step := NewEnsureHelmReleaseStep(cl, &config.OperatorConfig{
 		DoguHelmRetryInterval: time.Minute, DoguHelmReconciliationInterval: time.Minute,
-	}, service, values.NewAssembler(cl), record.NewFakeRecorder(10))
-	validateStep := NewValidateChartStep(service, values.NewAssembler(cl), pvc.NewResizeChecker(cl), cl)
+	}, values.NewResolver(service, values.NewAssembler(cl)), record.NewFakeRecorder(10))
+	validateStep := NewValidateChartStep(service, values.NewResolver(service, values.NewAssembler(cl)), pvc.NewResizeChecker(cl), cl)
 
 	// The fixture checks string preservation, not hostname validity. The schema rejects only empty strings.
 	for _, host := range []string{"first.example", "O'Reilly: #quoted\n", "changed.example", ""} {
@@ -190,10 +200,8 @@ func TestRuntimePatchesValidationFailures(t *testing.T) {
 		t.Run(fmt.Sprintf("skipSchema=%t", skip), func(t *testing.T) {
 			cl, dogu := runtimeFailureFixture(t, "fqdn: new.example")
 			dogu.Spec.SkipSchemaValidation = skip
-			service := newMockChartService(t)
-			service.EXPECT().DoguMetaValues(mock.Anything, dogu).Return(nil, false, nil).Once()
-			service.EXPECT().RuntimePatchTemplate(mock.Anything, dogu).Return([]byte(patch), true, nil).Once()
-			step := NewValidateChartStep(service, values.NewAssembler(cl), NewMockResizeChecker(t), cl)
+			resolver := values.NewResolver(runtimePatchChart(patch), values.NewAssembler(cl))
+			step := NewValidateChartStep(newMockChartService(t), resolver, NewMockResizeChecker(t), cl)
 
 			result := step.Run(t.Context(), dogu)
 
@@ -247,10 +255,8 @@ func TestRuntimePatchesWriteFailuresPreserveHelmRelease(t *testing.T) {
 			require.NoError(t, cl.Create(ctx, release))
 			require.NoError(t, cl.Get(ctx, client.ObjectKeyFromObject(release), release))
 			before := release.DeepCopy()
-			service := newMockChartService(t)
-			service.EXPECT().DoguMetaValues(mock.Anything, dogu).Return(nil, false, nil).Once()
-			service.EXPECT().RuntimePatchTemplate(mock.Anything, dogu).Return([]byte(tt.template), true, nil).Once()
-			step := NewEnsureHelmReleaseStep(cl, &config.OperatorConfig{}, service, values.NewAssembler(cl), record.NewFakeRecorder(10))
+			resolver := values.NewResolver(runtimePatchChart(tt.template), values.NewAssembler(cl))
+			step := NewEnsureHelmReleaseStep(cl, &config.OperatorConfig{}, resolver, record.NewFakeRecorder(10))
 
 			result := step.Run(ctx, dogu)
 

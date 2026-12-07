@@ -27,7 +27,7 @@ type RequestVolumeResizeStep struct {
 }
 
 // NewRequestVolumeResizeStep discovers workloads and pods through apiReader, so a lagging cache cannot hide a mounting workload or pod.
-func NewRequestVolumeResizeStep(resizePlanner *VolumeResizePlanner, apiReader client.Reader, k8sClient K8sClient, recorder EventRecorder) *RequestVolumeResizeStep {
+func NewRequestVolumeResizeStep(resizePlanner ResizePlanner, apiReader client.Reader, k8sClient K8sClient, recorder EventRecorder) *RequestVolumeResizeStep {
 	return &RequestVolumeResizeStep{
 		resizePlanner: resizePlanner,
 		discovery:     workloads.NewDiscovery(apiReader),

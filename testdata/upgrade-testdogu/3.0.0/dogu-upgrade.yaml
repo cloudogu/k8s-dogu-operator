@@ -1,0 +1,11 @@
+# 1.0.0 needs two upgrade steps to reach 3.0.0, so an upgrade from 1.0.0 to 3.0.0 is refused with NoUpgradePath.
+# The short helmTimeout lets a slow pre-upgrade hook (upgradeTest.preUpgradeHookSeconds) time out quickly.
+upgrades:
+  - from: ">=1.0.0 <2.0.0"
+    to: "2.0.0"
+    isMigration: true
+    helmTimeout: 5m
+  - from: ">=2.0.0 <3.0.0"
+    to: "3.0.0"
+    isMigration: true
+    helmTimeout: 2m

@@ -78,4 +78,17 @@ func TestDoguChangeHandler_HandleUntilApplied(t *testing.T) {
 		assert.ErrorIs(t, err, assert.AnError)
 		assert.ErrorContains(t, err, `failed to detect migration state of dogu "nexus"`)
 	})
+
+	t.Run("dogu with version change is handed to the install-or-change use-case", func(t *testing.T) {
+		doguResource := testDoguResource.DeepCopy()
+		doguResource.Spec.Version = "2.0.0"
+		detector := NewMockMigrationDetector(t)
+		detector.EXPECT().Detect(testCtx, doguResource).Return(migration.NotRequired, nil)
+		handler := NewDoguChangeHandler(detector, requeueingUseCase(t, doguResource, 3*time.Minute), unusedUseCase(t, doguResource))
+
+		requeueAfter, err := handler.HandleUntilApplied(testCtx, doguResource)
+
+		assert.NoError(t, err)
+		assert.Equal(t, 3*time.Minute, requeueAfter)
+	})
 }

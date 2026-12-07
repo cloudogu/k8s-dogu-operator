@@ -1,0 +1,16 @@
+# The upgrade path lists mandatory upgrades only; an upgrade no mandatory upgrade is due for is a simple upgrade.
+# The first mandatory upgrade has an open from range, so no older version can skip it.
+# The second mandatory upgrade allows every 3.0 version as target: 2.0.0 to 3.0.1 runs the upgrade migration with the
+# short helmTimeout and scales the deployment down before the pre-upgrade hook, while 3.0.0 to 3.0.1 is a simple upgrade.
+upgrades:
+  - from: "<2.0.0"
+    to: "2.0.0"
+    isMigration: true
+    helmTimeout: 5m
+  - from: ">=2.0.0 <3.0.0"
+    to: "~3.0"
+    isMigration: true
+    helmTimeout: 2m
+    scaleSelectors:
+      - matchLabels:
+          k8s.cloudogu.com/dogu.name: upgrade-testdogu
