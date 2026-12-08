@@ -48,21 +48,15 @@ func (s *MigrationCleanupStep) Run(ctx context.Context, doguResource *v3beta1.Do
 }
 
 func (s *MigrationCleanupStep) migrateDoguResource(ctx context.Context, resource *v3beta1.Dogu) error {
-	changed := 0
-	if meta.RemoveStatusCondition(&resource.Status.Conditions, doguv2.ConditionMeetsMinVolumeSize) {
-		changed++
+	meta.RemoveStatusCondition(&resource.Status.Conditions, doguv2.ConditionMeetsMinVolumeSize)
+	meta.RemoveStatusCondition(&resource.Status.Conditions, doguv2.ConditionSupportMode)
+	resource.Status.Status = v3beta1.DoguStatusV3
+
+	err := s.k8sClient.Status().Update(ctx, resource)
+	if err != nil {
+		return err
 	}
-	if meta.RemoveStatusCondition(&resource.Status.Conditions, doguv2.ConditionSupportMode) {
-		changed++
-	}
-	if changed != 0 {
-		message := fmt.Sprintf("%d old status conditions removed", changed)
-		err := s.k8sClient.Status().Update(ctx, resource)
-		if err != nil {
-			return err
-		}
-		s.eventRecorder.Event(resource, corev1.EventTypeNormal, v3beta1.ReasonMigrationPending, message)
-		logging.Info(ctx, message)
-	}
+	s.eventRecorder.Event(resource, corev1.EventTypeNormal, v3beta1.ReasonMigrationPending, "migrated dogu resource status to V3")
+	logging.Info(ctx, "migrated dogu resource status to V3", "dogu", resource.Name)
 	return nil
 }
