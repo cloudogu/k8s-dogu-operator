@@ -99,7 +99,7 @@ func (wor *WaitForOCIRepositoryReadyStep) updateDoguResourceStatus(ctx context.C
 		if errors.IsConflict(updateErr) {
 			return stepsv3.RequeueAfter(defaultRequeueAfter, v3beta1.ReasonInstalling, updateErr.Error()), false
 		}
-		return stepsv3.RequeueWithError(fmt.Errorf("%s: %w", errorMessage, updateErr), v3beta1.DoguStatusInstalling), false
+		return stepsv3.RequeueWithError(fmt.Errorf("%s: %w", errorMessage, updateErr), v3beta1.ReasonInstalling), false
 	}
 
 	return stepsv3.StepResult{}, true

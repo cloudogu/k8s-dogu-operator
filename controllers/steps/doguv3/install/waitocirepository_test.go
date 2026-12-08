@@ -161,7 +161,7 @@ func TestWaitForOCIRepositoryReadyStep_Run(t *testing.T) {
 					}).Build()
 				return c, nil, doguResource
 			},
-			want: doguv3.RequeueWithError(fmt.Errorf("%s: %w", "failed to update oci success condition", assert.AnError), v3beta1.DoguStatusInstalling),
+			want: doguv3.RequeueWithError(fmt.Errorf("%s: %w", "failed to update oci success condition", assert.AnError), v3beta1.ReasonInstalling),
 		},
 		{
 			name: "should continue if pauseReconciliation is set",
@@ -509,7 +509,7 @@ func TestWaitForOCIRepositoryReadyStep_updateChartUnavailableStatus(t *testing.T
 					},
 				},
 			},
-			want: doguv3.RequeueWithError(fmt.Errorf("%s: %w", "failed to update oci failure condition", assert.AnError), v3beta1.DoguStatusInstalling),
+			want: doguv3.RequeueWithError(fmt.Errorf("%s: %w", "failed to update oci failure condition", assert.AnError), v3beta1.ReasonInstalling),
 		},
 	}
 	for _, tt := range tests {
