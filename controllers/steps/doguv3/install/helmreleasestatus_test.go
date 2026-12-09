@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"helm.sh/helm/v3/pkg/chart"
 	sdk "helm.sh/helm/v3/pkg/release"
 	"helm.sh/helm/v3/pkg/storage"
 	"helm.sh/helm/v3/pkg/storage/driver"
@@ -21,11 +22,14 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	kubernetesfake "k8s.io/client-go/kubernetes/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
+
+const testAppVersion = "3.6.32"
 
 func helmStatusScheme() *runtime.Scheme {
 	scheme := runtime.NewScheme()
@@ -99,15 +103,19 @@ func TestHelmReleaseStatusStep_Run(t *testing.T) {
 		deployed := release.DeepCopy()
 		deployed.Generation = 1
 		deployed.Status.ObservedGeneration = 1
-		deployed.Status.History = fluxhelm.Snapshots{{Version: 1, Status: "deployed", ChartVersion: testVersion + "+ebb48ffcdce3"}}
 		doguResource := testDoguResource.DeepCopy()
 		doguResource.Status.Conditions = []metav1.Condition{healthyCondition(metav1.ConditionTrue, "all workloads are ready")}
-		c := fake.NewClientBuilder().WithScheme(helmScheme).WithObjects(deployed).Build()
-		step := NewHelmReleaseStatusStep(c, nil, nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
+		k8sClient, reader := prepareClientAndHelmReader(t, deployed, doguResource, "3.6.32")
+		step := NewHelmReleaseStatusStep(k8sClient, nil, nil, &config.OperatorConfig{}, reader, NewMockEventRecorder(t))
 
 		result := step.Run(context.Background(), doguResource)
 
 		assert.Equal(t, stepsv3.Continue(), result)
+
+		finalDogu := &v3beta1.Dogu{}
+		assert.NoError(t, k8sClient.Get(context.Background(), client.ObjectKeyFromObject(doguResource), finalDogu))
+		assert.Equal(t, doguResource.Spec.Version, finalDogu.Status.InstalledVersion)
+		assert.Equal(t, testAppVersion, finalDogu.Status.AppVersion)
 	})
 	t.Run("should clear the stopped flag once the release is resumed", func(t *testing.T) {
 		doguResource := testDoguResource.DeepCopy()
@@ -489,7 +497,7 @@ func TestHelmReleaseStatusStep_stepResultForRelease(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			step := NewHelmReleaseStatusStep(NewMockK8sClient(t), nil, nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
 
-			got := step.stepResultForRelease(testCtx, tt.state, testDoguResource.DeepCopy())
+			got := step.stepResultForRelease(testCtx, tt.state, testDoguResource.DeepCopy(), nil)
 
 			assert.Equal(t, tt.want, got)
 		})
@@ -540,23 +548,54 @@ func TestHelmReleaseStatusStep_stepResultForRelease(t *testing.T) {
 			doguResource := testDoguResource.DeepCopy()
 			doguResource.Spec.Stopped = tt.stopped
 			doguResource.Status.Conditions = tt.conditions
-			// the mocks fail on any unexpected call, e.g. a status update
-			step := NewHelmReleaseStatusStep(NewMockK8sClient(t), nil, nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
+			release := &fluxhelm.HelmRelease{
+				Namespace: testNamespace,
+				Name:      testDoguName,
+			}
+			k8sClient, releaseReader := prepareClientAndHelmReader(t, release, doguResource, testAppVersion)
+			step := NewHelmReleaseStatusStep(k8sClient, nil, nil, &config.OperatorConfig{}, releaseReader, NewMockEventRecorder(t))
 			state := fluxstate.ReleaseState{Phase: fluxstate.PhaseDeployed, EverDeployed: tt.everDeployed}
 
-			got := step.stepResultForRelease(testCtx, state, doguResource)
+			got := step.stepResultForRelease(testCtx, state, doguResource, release)
 
 			assert.Equal(t, tt.want, got)
+
+			doguResult := &v3beta1.Dogu{}
+			assert.NoError(t, k8sClient.Get(testCtx, types.NamespacedName{Name: testDoguName, Namespace: testNamespace}, doguResult))
+			assert.Equal(t, testVersion, doguResult.Status.InstalledVersion)
+			assert.Equal(t, testAppVersion, doguResult.Status.AppVersion)
 		})
 	}
 
 	t.Run("unknown phase", func(t *testing.T) {
 		step := NewHelmReleaseStatusStep(NewMockK8sClient(t), nil, nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
 
-		got := step.stepResultForRelease(testCtx, fluxstate.ReleaseState{Phase: "Unknown"}, testDoguResource.DeepCopy())
+		got := step.stepResultForRelease(testCtx, fluxstate.ReleaseState{Phase: "Unknown"}, testDoguResource.DeepCopy(), nil)
 
 		assert.ErrorContains(t, got.Err, `unknown release phase "Unknown"`)
 		assert.Equal(t, v3beta1.ReasonInstalling, got.ReadyReason)
 		assert.False(t, got.Continue)
 	})
+}
+
+func prepareClientAndHelmReader(t *testing.T, release *fluxhelm.HelmRelease, dogu *v3beta1.Dogu, appVersion string) (client.WithWatch, *fluxstate.HelmReleaseReader) {
+	t.Helper()
+	release.Status.History = fluxhelm.Snapshots{{Version: 1, Status: "deployed", ChartVersion: dogu.Spec.Version + "+ebb48ffcdce3"}}
+	configureHelmRelease(release, dogu, &apiext.JSON{Raw: []byte(`{"replicas":2}`)}, &metav1.Duration{}, &metav1.Duration{})
+	storedRelease := &sdk.Release{
+		Name:      release.Status.History[0].Name,
+		Namespace: dogu.Namespace,
+		Version:   release.Status.History[0].Version,
+		Info:      &sdk.Info{Status: sdk.StatusDeployed},
+		Config:    map[string]any{"replicas": 2},
+		Chart: &chart.Chart{
+			Metadata: &chart.Metadata{Version: dogu.Spec.Version, AppVersion: appVersion},
+		},
+	}
+	helmClient := kubernetesfake.NewClientset()
+	assert.NoError(t, storage.Init(driver.NewSecrets(helmClient.CoreV1().Secrets(dogu.Namespace))).Create(storedRelease))
+	k8sClient := fake.NewClientBuilder().WithScheme(helmStatusScheme()).WithStatusSubresource(dogu).
+		WithObjects(dogu, release).Build()
+
+	return k8sClient, fluxstate.NewHelmReleaseReader(k8sClient, helmClient)
 }
