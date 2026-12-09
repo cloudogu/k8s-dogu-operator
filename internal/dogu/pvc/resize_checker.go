@@ -231,6 +231,10 @@ func checkLivePVC(desired desiredClaim, livePVC *corev1.PersistentVolumeClaim) (
 		return ResizeRequest{}, pvcUnchanged, validationErr
 	}
 	if desired.storage.Cmp(currentRequest) > 0 {
+		// Kubernetes only expands bound PVCs; an unbound one binds once its workload mounts it.
+		if livePVC.Status.Phase != corev1.ClaimBound {
+			return ResizeRequest{}, pvcUnchanged, fmt.Errorf("live PVC %q is not bound and cannot grow yet: phase %q", desired.key, livePVC.Status.Phase)
+		}
 		request.Current = currentRequest.DeepCopy()
 		return request, pvcNeedsResize, nil
 	}
@@ -290,8 +294,13 @@ func HasTrueCondition(pvc *corev1.PersistentVolumeClaim, conditionTypes ...corev
 
 func currentStorageRequest(pvc *corev1.PersistentVolumeClaim) (resource.Quantity, error) {
 	key := client.ObjectKeyFromObject(pvc)
+	requested, found := pvc.Spec.Resources.Requests[corev1.ResourceStorage]
+	if !found {
+		return resource.Quantity{}, fmt.Errorf("live PVC %q has no storage request", key)
+	}
+	// An unbound PVC, e.g. a restored one waiting for its workload, has no capacity or resize state yet.
 	if pvc.Status.Phase != corev1.ClaimBound {
-		return resource.Quantity{}, fmt.Errorf("live PVC %q is not bound: phase %q", key, pvc.Status.Phase)
+		return requested, nil
 	}
 
 	if resizeStatus := pvc.Status.AllocatedResourceStatuses[corev1.ResourceStorage]; resizeStatus != "" {
@@ -304,10 +313,6 @@ func currentStorageRequest(pvc *corev1.PersistentVolumeClaim) (resource.Quantity
 		}
 	}
 
-	requested, found := pvc.Spec.Resources.Requests[corev1.ResourceStorage]
-	if !found {
-		return resource.Quantity{}, fmt.Errorf("live PVC %q has no storage request", key)
-	}
 	capacity, found := pvc.Status.Capacity[corev1.ResourceStorage]
 	if !found {
 		return resource.Quantity{}, fmt.Errorf("live PVC %q has no storage capacity", key)
