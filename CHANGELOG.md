@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 ### Fixed
 - [#429] Accept unbound PVCs at the desired size, e.g. restored PVCs that wait for their workload, instead of blocking the dogu installation
-- 
+
 ## [v3.40.0] - 2026-12-04
 ### Added
 - [#411] Detect and validate dogu v3 upgrades
