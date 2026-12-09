@@ -15,10 +15,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"helm.sh/helm/v3/pkg/chart"
-	sdk "helm.sh/helm/v3/pkg/release"
-	"helm.sh/helm/v3/pkg/storage"
-	"helm.sh/helm/v3/pkg/storage/driver"
+	chart "helm.sh/helm/v4/pkg/chart/v2"
+	releasecommon "helm.sh/helm/v4/pkg/release/common"
+	sdk "helm.sh/helm/v4/pkg/release/v1"
+	"helm.sh/helm/v4/pkg/storage"
+	"helm.sh/helm/v4/pkg/storage/driver"
 	apiext "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -342,7 +343,7 @@ metadata:
 		{
 			name: "failed latest revision cannot confirm applied inputs",
 			change: func(_ *v3beta1.Dogu, release *fluxhelm.HelmRelease, _ *sdk.Release) {
-				release.Status.History[0].Status = string(sdk.StatusFailed)
+				release.Status.History[0].Status = string(releasecommon.StatusFailed)
 			},
 			wantRetry: true,
 		},
@@ -424,7 +425,7 @@ metadata:
 				Name:      release.Status.History[0].Name,
 				Namespace: dogu.Namespace,
 				Version:   release.Status.History[0].Version,
-				Info:      &sdk.Info{Status: sdk.StatusDeployed},
+				Info:      &sdk.Info{Status: releasecommon.StatusDeployed},
 				Config:    map[string]any{"replicas": 2},
 				Manifest:  deployedManifest,
 			}
@@ -654,7 +655,7 @@ func prepareClientAndHelmReader(t *testing.T, release *fluxhelm.HelmRelease, dog
 		Name:      release.Status.History[0].Name,
 		Namespace: dogu.Namespace,
 		Version:   release.Status.History[0].Version,
-		Info:      &sdk.Info{Status: sdk.StatusDeployed},
+		Info:      &sdk.Info{Status: releasecommon.StatusDeployed},
 		Config:    map[string]any{"replicas": 2},
 		Chart: &chart.Chart{
 			Metadata: &chart.Metadata{Version: dogu.Spec.Version, AppVersion: appVersion},

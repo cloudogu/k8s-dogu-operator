@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - [#424] Add documentation about debugging V3 dogus 
 
+### Changed
+- [#433] upgrade to Helm v4
+
 ## [v3.40.0] - 2026-12-04
 ### Added
 - [#411] Detect and validate dogu v3 upgrades

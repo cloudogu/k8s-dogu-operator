@@ -22,10 +22,11 @@ import (
 	source "github.com/fluxcd/source-controller/api/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"helm.sh/helm/v3/pkg/chart"
-	helmrelease "helm.sh/helm/v3/pkg/release"
-	"helm.sh/helm/v3/pkg/storage"
-	"helm.sh/helm/v3/pkg/storage/driver"
+	chart "helm.sh/helm/v4/pkg/chart/v2"
+	releasecommon "helm.sh/helm/v4/pkg/release/common"
+	helmrelease "helm.sh/helm/v4/pkg/release/v1"
+	"helm.sh/helm/v4/pkg/storage"
+	"helm.sh/helm/v4/pkg/storage/driver"
 	apps "k8s.io/api/apps/v1"
 	core "k8s.io/api/core/v1"
 	apiext "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -483,13 +484,23 @@ func (f *lifecycleFixture) recordUpgradeDeployment(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, f.storage.Create(&helmrelease.Release{
 		Name: "scm", Namespace: f.dogu.Namespace, Version: 2, Config: f.release.GetValues(),
-		Info: &helmrelease.Info{Status: helmrelease.StatusDeployed}, Manifest: string(manifest),
+		Info: &helmrelease.Info{Status: releasecommon.StatusDeployed}, Manifest: string(manifest),
 		Chart: &chart.Chart{
 			Metadata: &chart.Metadata{Version: f.dogu.Spec.Version, AppVersion: "1.2.3"},
 		},
 	}))
 	f.release.Status.Conditions = []metav1.Condition{{Type: helm.ReleasedCondition, Status: metav1.ConditionTrue}}
 	require.NoError(t, f.k8s.Status().Update(t.Context(), f.release))
+}
+
+// storedRelease reads a revision from the Helm storage; Helm v4 returns it as the Releaser interface.
+func (f *lifecycleFixture) storedRelease(t *testing.T, name string, version int) *helmrelease.Release {
+	t.Helper()
+	stored, err := f.storage.Get(name, version)
+	require.NoError(t, err)
+	release, ok := stored.(*helmrelease.Release)
+	require.True(t, ok, "unexpected stored release type %T", stored)
+	return release
 }
 
 func TestV3StoppedReleaseClearsPendingAfterAcknowledgedSuspension(t *testing.T) {
@@ -570,15 +581,14 @@ func TestV3PausedInvalidStoredManifestReportsComparisonError(t *testing.T) {
 	f := newLifecycleFixture(t)
 	f.stop(t)
 	f.recordDeployment(t)
-	stored, err := f.storage.Get("scm", 2)
-	require.NoError(t, err)
+	stored := f.storedRelease(t, "scm", 2)
 	stored.Manifest = "apiVersion: ["
 	require.NoError(t, f.storage.Update(stored))
 	f.dogu.Spec.PauseReconciliation = true
 	f.dogu.Generation++
 	require.NoError(t, f.k8s.Update(t.Context(), f.dogu))
 
-	_, err = f.useCase.HandleUntilApplied(t.Context(), f.dogu)
+	_, err := f.useCase.HandleUntilApplied(t.Context(), f.dogu)
 
 	require.ErrorContains(t, err, "failed to decode stored manifest for HelmRelease ecosystem/scm")
 	assert.True(t, meta.IsStatusConditionTrue(f.dogu.Status.Conditions, v3beta1.ConditionUpdatePending), "a failed comparison must not clear pending")
@@ -680,15 +690,14 @@ func TestV3PendingUsesStoredReleaseAndPreservesIncompleteResults(t *testing.T) {
 			stored.Manifest = "apiVersion: v1\nkind: Service\nmetadata:\n  name: scm\n"
 		}},
 		{name: "failed stored action cannot confirm deployment", wait: true, change: func(stored *helmrelease.Release) {
-			stored.Info.Status = helmrelease.StatusFailed
+			stored.Info.Status = releasecommon.StatusFailed
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLifecycleFixture(t)
 			f.stop(t)
 			f.recordDeployment(t)
-			stored, err := f.storage.Get("scm", 2)
-			require.NoError(t, err)
+			stored := f.storedRelease(t, "scm", 2)
 			tc.change(stored)
 			require.NoError(t, f.storage.Update(stored))
 			// A new generation must be checked instead of retaining an old True.

@@ -9,8 +9,8 @@ import (
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/values"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/flux"
-	"helm.sh/helm/v3/pkg/chart/loader"
-	"helm.sh/helm/v3/pkg/chartutil"
+	chartcommon "helm.sh/helm/v4/pkg/chart/common"
+	"helm.sh/helm/v4/pkg/chart/v2/loader"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -33,7 +33,7 @@ type releaseResolver interface {
 type Service struct {
 	loader     ChartProvider
 	restConfig *rest.Config
-	caps       *chartutil.Capabilities
+	caps       *chartcommon.Capabilities
 	resolver   releaseResolver
 
 	mu        sync.Mutex
@@ -41,7 +41,7 @@ type Service struct {
 }
 
 // NewService creates a Service.
-func NewService(loader ChartProvider, restConfig *rest.Config, caps *chartutil.Capabilities, resolver releaseResolver) *Service {
+func NewService(loader ChartProvider, restConfig *rest.Config, caps *chartcommon.Capabilities, resolver releaseResolver) *Service {
 	return &Service{
 		loader:     loader,
 		restConfig: restConfig,

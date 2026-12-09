@@ -15,7 +15,8 @@ import (
 	"github.com/fluxcd/pkg/apis/meta"
 	flux "github.com/fluxcd/source-controller/api/v1"
 	"github.com/opencontainers/go-digest"
-	"helm.sh/helm/v3/pkg/chart/loader"
+	chartarchive "helm.sh/helm/v4/pkg/chart/loader/archive"
+	"helm.sh/helm/v4/pkg/chart/v2/loader"
 	metautil "k8s.io/apimachinery/pkg/api/meta"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -133,7 +134,7 @@ func (provider *chartProvider) downloadChart(ctx context.Context, artifactURL *u
 	// chart per use. Bound that buffer: flux publishes the exact artifact size on the OCIRepository
 	// status, so cap the read there when present, otherwise fall back to Helm's maximum chart size.
 	// Read one byte past the cap so an over-sized body is detected rather than silently truncated.
-	maxSize := loader.MaxDecompressedChartSize
+	maxSize := chartarchive.MaxDecompressedChartSize
 	if expectedSize != nil && *expectedSize > 0 {
 		maxSize = *expectedSize
 	}

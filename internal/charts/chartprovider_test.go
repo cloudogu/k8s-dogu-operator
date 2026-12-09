@@ -17,7 +17,8 @@ import (
 	digest "github.com/opencontainers/go-digest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"helm.sh/helm/v3/pkg/chart/loader"
+	chartarchive "helm.sh/helm/v4/pkg/chart/loader/archive"
+	"helm.sh/helm/v4/pkg/chart/v2/loader"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -245,9 +246,15 @@ func TestChartProviderReturnsTransportAndReadErrors(t *testing.T) {
 }
 
 func TestChartProviderUsesHelmArchiveSizeLimit(t *testing.T) {
+	// Helm v4 only limits the decompressed size of the whole chart (100 MiB by default). Lower it, so the
+	// test does not need a huge archive; the compressed artifact still fits the download limit.
+	// Overrides a package global, so this test must not run in parallel.
+	originalLimit := chartarchive.MaxDecompressedChartSize
+	chartarchive.MaxDecompressedChartSize = 1024 * 1024
+	t.Cleanup(func() { chartarchive.MaxDecompressedChartSize = originalLimit })
 	archive := createChartArchive(t, map[string][]byte{
 		"test-chart/Chart.yaml": []byte("apiVersion: v2\nname: test-chart\nversion: 1.0.0\n"),
-		"test-chart/large":      bytes.Repeat([]byte("x"), 5*1024*1024+1),
+		"test-chart/large":      bytes.Repeat([]byte("x"), 1024*1024+1),
 	})
 	provider := newTestProvider(t, readyRepository(archive), responseTransport(http.StatusOK, archive))
 
@@ -255,7 +262,7 @@ func TestChartProviderUsesHelmArchiveSizeLimit(t *testing.T) {
 
 	assert.Nil(t, actual)
 	require.True(t, isInvalidChartArtifactError(err))
-	assert.ErrorContains(t, err, "larger than the maximum file size")
+	assert.ErrorContains(t, err, "decompressed chart is larger than the maximum size")
 }
 
 func TestChartProviderRejectsArtifactLargerThanDeclaredSize(t *testing.T) {

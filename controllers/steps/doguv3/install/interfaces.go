@@ -13,7 +13,7 @@ import (
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/workloads"
 	flux2 "github.com/cloudogu/k8s-dogu-operator/v3/internal/flux"
 	flux "github.com/fluxcd/helm-controller/api/v2"
-	sdk "helm.sh/helm/v3/pkg/release"
+	sdk "helm.sh/helm/v4/pkg/release/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"

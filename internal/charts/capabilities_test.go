@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"helm.sh/helm/v3/pkg/chartutil"
+	chartcommon "helm.sh/helm/v4/pkg/chart/common"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	fakediscovery "k8s.io/client-go/discovery/fake"
 	coretesting "k8s.io/client-go/testing"
@@ -44,6 +44,6 @@ func Test_discoverVersionSet(t *testing.T) {
 		versions, err := discoverVersionSet(fakeDiscovery)
 
 		require.NoError(t, err)
-		assert.Equal(t, chartutil.DefaultVersionSet, versions)
+		assert.Equal(t, chartcommon.DefaultVersionSet, versions)
 	})
 }
