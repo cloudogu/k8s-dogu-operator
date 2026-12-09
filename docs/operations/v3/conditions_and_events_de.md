@@ -76,6 +76,7 @@ Events protokollieren Vorgänge und Zustandswechsel des Dogus und dienen vor all
 | Normal  | `UpgradeDetected`              | Ein Upgrade auf eine neue Version wurde erkannt.                         |
 | Normal  | `UpgradeValidationSkipped`     | Das Upgrade eines Dev-Charts wird nicht gegen die Dogu-Registry geprüft. |
 | Normal  | `ScalingDownForUpgrade`        | Workloads werden vor dem Upgrade herunterskaliert.                       |
+| Warning | `DescriptorFailed`             | `status.descriptor` konnte nicht aktualisiert werden; der bisherige Wert bleibt. |
 
 Bei automatischen Wiederholungen und während einer Pause entstehen keine Warning-Events.
 Der aktuelle Zustand steht immer in den Conditions.

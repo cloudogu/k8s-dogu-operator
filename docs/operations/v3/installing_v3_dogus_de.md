@@ -142,6 +142,21 @@ kubectl -n ecosystem get events --field-selector involvedObject.kind=Dogu,involv
 Der Reason der Condition `Ready` beschreibt den aktuellen Schritt bzw. den Fehler, z. B. `Installing` oder `DownloadFailed`.
 Alle Conditions und Events sind in [Conditions und Events von v3-Dogus](conditions_and_events_de.md) beschrieben.
 
+### Deskriptor der installierten Version
+
+Sobald ein Reconcile abgeschlossen ist, enthält `status.descriptor` den Deskriptor der installierten Version als JSON,
+also dieselben Daten, die die Dogu-Registry zu dieser Version liefert (Name, Version, Images, konfigurierbare Keys, Upgrades usw.).
+Der Operator leitet den Deskriptor aus dem Chart ab, daher ist er auch bei Dev-Charts gesetzt.
+Er wird nach Installationen, Upgrades und Migrationen aktualisiert.
+Komponenten im Cluster können ihn lesen, statt die Dogu-Registry abzufragen, z. B. mit `doguv3.Parse` aus der dogu-lib.
+
+```bash
+kubectl -n ecosystem get dogus.v3beta1.k8s.cloudogu.com nexus -o jsonpath='{.status.descriptor}'
+```
+
+Lässt sich der Deskriptor nicht ermitteln, behält der Operator den bisherigen Wert und erzeugt das Warning-Event `DescriptorFailed`.
+Die Installation selbst ist davon nicht betroffen.
+
 ## Häufige Fehler
 
 | Symptom                                                   | Ursache / Lösung                                                                                   |

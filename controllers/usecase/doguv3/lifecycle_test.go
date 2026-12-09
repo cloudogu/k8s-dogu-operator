@@ -8,6 +8,7 @@ import (
 
 	"github.com/cloudogu/dogu-lib/doguv3"
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
+	v3beta1ac "github.com/cloudogu/k8s-dogu-lib/v3/applyconfiguration/api/v3beta1"
 	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/config"
 	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3/install"
 	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3/upgrade"
@@ -39,6 +40,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 // lifecycleRegistry describes every dogu version with the same upgrade path.
@@ -68,12 +70,35 @@ func (c *lifecycleChart) RuntimePatchTemplate(context.Context, *v3beta1.Dogu) ([
 	return c.runtimePatchTemplate, c.runtimePatchTemplate != nil, nil
 }
 
+// Descriptor describes the chart of the requested version, which the OCIRepository serves once the install chain reaches the DescriptorStep.
+func (*lifecycleChart) Descriptor(_ context.Context, dogu *v3beta1.Dogu) (*doguv3.Dogu, error) {
+	return &doguv3.Dogu{Name: dogu.Spec.Name, Version: dogu.Spec.Version, Chart: "oci://registry.example/scm"}, nil
+}
+
 func (*lifecycleChart) ValidateValues(context.Context, *v3beta1.Dogu, map[string]any) error {
 	return nil
 }
 
 func (*lifecycleChart) Render(context.Context, *v3beta1.Dogu, map[string]any) ([]*unstructured.Unstructured, error) {
 	return nil, nil
+}
+
+// applyWithResourceVersion decodes the resource version into the apply configuration of a dogu like the real client
+// does with the apply response, which the fake client does not.
+func applyWithResourceVersion(ctx context.Context, c client.Client, subResource string, obj runtime.ApplyConfiguration, opts ...client.SubResourceApplyOption) error {
+	if err := c.SubResource(subResource).Apply(ctx, obj, opts...); err != nil {
+		return err
+	}
+	configuration, ok := obj.(*v3beta1ac.DoguApplyConfiguration)
+	if !ok {
+		return nil
+	}
+	applied := &v3beta1.Dogu{}
+	if err := c.Get(ctx, client.ObjectKey{Namespace: *configuration.Namespace, Name: *configuration.Name}, applied); err != nil {
+		return err
+	}
+	configuration.WithResourceVersion(applied.ResourceVersion)
+	return nil
 }
 
 // These tests run the normal chain with real values assembly and fake Kubernetes
@@ -125,7 +150,8 @@ func newLifecycleFixture(t *testing.T) *lifecycleFixture {
 	global := &core.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "global-config", Namespace: "ecosystem"},
 		Data: map[string]string{"config.yaml": "fqdn: ces.example"}}
 	f.k8s = fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(f.dogu, f.release).
-		WithObjects(f.dogu, f.release, f.repository, f.deployment, global).Build()
+		WithObjects(f.dogu, f.release, f.repository, f.deployment, global).
+		WithInterceptorFuncs(interceptor.Funcs{SubResourceApply: applyWithResourceVersion}).Build()
 	require.NoError(t, f.k8s.Get(t.Context(), client.ObjectKeyFromObject(f.dogu), f.dogu))
 	helmClient := kubernetesfake.NewClientset()
 	f.storage = storage.Init(driver.NewSecrets(helmClient.CoreV1().Secrets(f.dogu.Namespace)))
@@ -155,6 +181,7 @@ func newLifecycleFixture(t *testing.T) *lifecycleFixture {
 		install.NewHelmReleaseStatusStep(f.k8s, resolver, operatorConfig, fluxstate.NewHelmReleaseReader(f.k8s, helmClient), recorder),
 		install.NewUpdatePendingStep(f.k8s), install.NewExportModeStep(f.k8s, recorder),
 		install.NewVolumeStatusStep(renderer, workloads.NewDiscovery(f.k8s), f.k8s, recorder),
+		install.NewDescriptorStep(f.chart, f.k8s, recorder),
 		f.k8s, recorder,
 	)
 	return f
@@ -333,6 +360,27 @@ func TestV3SimpleUpgradeNeedsNoResetAfterItIsDeployed(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, f.k8s.Get(t.Context(), client.ObjectKeyFromObject(f.release), f.release))
 	assert.JSONEq(t, string(deployed.Raw), string(f.release.Spec.Values.Raw), "no second helm upgrade resets the simple upgrade")
+}
+
+// The descriptor is reported once the reconcile of the upgraded and healthy dogu completes.
+func TestV3UpgradeReportsTheDescriptorOfTheInstalledVersion(t *testing.T) {
+	f := newLifecycleFixture(t)
+	f.applyUpgrade(t)
+	meta.SetStatusCondition(&f.dogu.Status.Conditions, metav1.Condition{
+		Type: v3beta1.ConditionHealthy, Status: metav1.ConditionTrue, Reason: v3beta1.ReasonSucceeded,
+		Message: "healthy", ObservedGeneration: f.dogu.Generation,
+	})
+	require.NoError(t, f.k8s.Status().Update(t.Context(), f.dogu))
+
+	delay, err := f.useCase.HandleUntilApplied(t.Context(), f.dogu)
+
+	require.NoError(t, err)
+	assert.Zero(t, delay)
+	assert.True(t, meta.IsStatusConditionTrue(f.dogu.Status.Conditions, v3beta1.ConditionReady))
+	require.NoError(t, f.k8s.Get(t.Context(), client.ObjectKeyFromObject(f.dogu), f.dogu))
+	descriptor, err := doguv3.Parse(f.dogu.Status.Descriptor)
+	require.NoError(t, err)
+	assert.Equal(t, &doguv3.Dogu{Name: "scm", Version: "2.0.0", Chart: "oci://registry.example/scm"}, descriptor)
 }
 
 func TestV3UpgradeValueIsResetOnceTheUpgradeMigrationIsDeployed(t *testing.T) {

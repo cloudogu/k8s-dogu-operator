@@ -30,6 +30,11 @@ type chartService interface {
 	Render(ctx context.Context, doguResource *v3beta1.Dogu, values map[string]any) ([]*unstructured.Unstructured, error)
 }
 
+// descriptorSource derives the descriptor of the dogu version whose chart is currently in use.
+type descriptorSource interface {
+	Descriptor(ctx context.Context, doguResource *v3beta1.Dogu) (*doguv3.Dogu, error)
+}
+
 // valuesResolver determines the values a dogu gets.
 type valuesResolver interface {
 	Resolve(ctx context.Context, dogu *v3beta1.Dogu) (values.Values, error)
@@ -92,6 +97,11 @@ type releaseReader interface {
 
 type K8sClient interface {
 	client.Client
+}
+
+// SubResourceWriter writes a subresource like the status of a resource.
+type SubResourceWriter interface {
+	client.SubResourceWriter
 }
 
 type EventRecorder interface {
