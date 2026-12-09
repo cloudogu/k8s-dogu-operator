@@ -42,7 +42,7 @@ func TestNewHelmReleaseStatusStep(t *testing.T) {
 	k8sClient := NewMockK8sClient(t)
 	recorder := NewMockEventRecorder(t)
 
-	step := NewHelmReleaseStatusStep(k8sClient, nil, nil, &config.OperatorConfig{}, nil, recorder)
+	step := NewHelmReleaseStatusStep(k8sClient, nil, &config.OperatorConfig{}, nil, recorder)
 
 	assert.NotNil(t, step)
 	assert.Equal(t, k8sClient, step.k8sClient)
@@ -59,7 +59,7 @@ func TestHelmReleaseStatusStep_Run(t *testing.T) {
 
 	t.Run("should requeue if HelmRelease is not found", func(t *testing.T) {
 		c := fake.NewClientBuilder().WithScheme(helmScheme).Build()
-		step := NewHelmReleaseStatusStep(c, nil, nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
+		step := NewHelmReleaseStatusStep(c, nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
 
 		result := step.Run(context.Background(), testDoguResource.DeepCopy())
 
@@ -76,7 +76,7 @@ func TestHelmReleaseStatusStep_Run(t *testing.T) {
 				return assert.AnError
 			},
 		}).Build()
-		step := NewHelmReleaseStatusStep(c, nil, nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
+		step := NewHelmReleaseStatusStep(c, nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
 
 		result := step.Run(context.Background(), testDoguResource.DeepCopy())
 
@@ -89,7 +89,7 @@ func TestHelmReleaseStatusStep_Run(t *testing.T) {
 
 	t.Run("should requeue while the release is installing", func(t *testing.T) {
 		c := fake.NewClientBuilder().WithScheme(helmScheme).WithObjects(release.DeepCopy()).Build()
-		step := NewHelmReleaseStatusStep(c, nil, nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
+		step := NewHelmReleaseStatusStep(c, nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
 
 		result := step.Run(context.Background(), testDoguResource.DeepCopy())
 
@@ -106,7 +106,7 @@ func TestHelmReleaseStatusStep_Run(t *testing.T) {
 		doguResource := testDoguResource.DeepCopy()
 		doguResource.Status.Conditions = []metav1.Condition{healthyCondition(metav1.ConditionTrue, "all workloads are ready")}
 		k8sClient, reader := prepareClientAndHelmReader(t, deployed, doguResource, "3.6.32")
-		step := NewHelmReleaseStatusStep(k8sClient, nil, nil, &config.OperatorConfig{}, reader, NewMockEventRecorder(t))
+		step := NewHelmReleaseStatusStep(k8sClient, nil, &config.OperatorConfig{}, reader, NewMockEventRecorder(t))
 
 		result := step.Run(context.Background(), doguResource)
 
@@ -126,7 +126,7 @@ func TestHelmReleaseStatusStep_Run(t *testing.T) {
 		c := fake.NewClientBuilder().WithScheme(helmScheme).WithStatusSubresource(doguResource).
 			WithObjects(release.DeepCopy(), doguResource.DeepCopy()).Build()
 		require.NoError(t, c.Get(context.Background(), client.ObjectKeyFromObject(doguResource), doguResource))
-		step := NewHelmReleaseStatusStep(c, nil, nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
+		step := NewHelmReleaseStatusStep(c, nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
 
 		result := step.Run(context.Background(), doguResource)
 
@@ -148,7 +148,7 @@ func TestHelmReleaseStatusStep_Run(t *testing.T) {
 		doguResource.Status.Stopped = true
 		c := fake.NewClientBuilder().WithScheme(helmScheme).WithStatusSubresource(doguResource).
 			WithObjects(suspended, doguResource.DeepCopy()).Build()
-		step := NewHelmReleaseStatusStep(c, nil, nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
+		step := NewHelmReleaseStatusStep(c, nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
 
 		result := step.Run(context.Background(), doguResource)
 
@@ -169,7 +169,7 @@ func TestHelmReleaseStatusStep_Run(t *testing.T) {
 					return assert.AnError
 				},
 			}).Build()
-		step := NewHelmReleaseStatusStep(c, nil, nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
+		step := NewHelmReleaseStatusStep(c, nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
 
 		result := step.Run(context.Background(), doguResource)
 
@@ -182,7 +182,7 @@ func TestHelmReleaseStatusStep_Run(t *testing.T) {
 		doguResource := testDoguResource.DeepCopy()
 		doguResource.Spec.PauseReconciliation = true
 		c := fake.NewClientBuilder().WithScheme(helmScheme).WithStatusSubresource(doguResource).WithObjects(doguResource).Build()
-		step := NewHelmReleaseStatusStep(c, nil, nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
+		step := NewHelmReleaseStatusStep(c, nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
 
 		result := step.Run(context.Background(), doguResource)
 
@@ -222,7 +222,7 @@ func TestHelmReleaseStatusStep_Run(t *testing.T) {
 			suspendedRelease.Spec.Suspend = tt.suspended
 			k8s := fake.NewClientBuilder().WithScheme(helmScheme).WithStatusSubresource(dogu).
 				WithObjects(dogu, suspendedRelease).Build()
-			step := NewHelmReleaseStatusStep(k8s, nil, nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
+			step := NewHelmReleaseStatusStep(k8s, nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
 
 			result := step.Run(t.Context(), dogu)
 
@@ -262,7 +262,7 @@ metadata:
 		name           string
 		change         func(*v3beta1.Dogu, *fluxhelm.HelmRelease, *sdk.Release)
 		missingStorage bool
-		metadataError  bool
+		resolveError   bool
 		wantPending    bool
 		wantRetry      bool
 		wantError      string
@@ -388,8 +388,8 @@ metadata:
 					Reason: v3beta1.ReasonReconciliationPaused, ObservedGeneration: dogu.Generation,
 				})
 			},
-			metadataError: true,
-			wantPending:   true,
+			resolveError: true,
+			wantPending:  true,
 		},
 		{
 			name:           "missing stored revision reports an error",
@@ -397,9 +397,9 @@ metadata:
 			wantError:      "failed to read stored Helm release",
 		},
 		{
-			name:          "unavailable chart metadata reports an error",
-			metadataError: true,
-			wantError:     "failed to retrieve dogu metadata values",
+			name:         "unresolvable values report an error",
+			resolveError: true,
+			wantError:    assert.AnError.Error(),
 		},
 	}
 
@@ -438,16 +438,13 @@ metadata:
 				require.NoError(t, storage.Init(driver.NewSecrets(helmClient.CoreV1().Secrets(dogu.Namespace))).Create(storedRelease))
 			}
 
-			chartService := newMockChartService(t)
-			assembler := newMockValueAssembler(t)
-			var metadataError error
-			if tt.metadataError {
-				metadataError = assert.AnError
+			resolver := newMockValuesResolver(t)
+			if tt.resolveError {
+				resolver.EXPECT().Resolve(mock.Anything, mock.Anything).Return(nil, assert.AnError).Maybe()
+			} else {
+				resolver.EXPECT().Resolve(mock.Anything, mock.Anything).Return(values.Values{"replicas": 2}, nil).Maybe()
 			}
-			chartService.EXPECT().DoguMetaValues(mock.Anything, mock.Anything).Return(nil, false, metadataError).Maybe()
-			chartService.EXPECT().RuntimePatchTemplate(mock.Anything, mock.Anything).Return(nil, false, nil).Maybe()
-			assembler.EXPECT().Assemble(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(values.Values{"replicas": 2}, nil).Maybe()
-			step := NewHelmReleaseStatusStep(k8sClient, chartService, assembler, &config.OperatorConfig{},
+			step := NewHelmReleaseStatusStep(k8sClient, resolver, &config.OperatorConfig{},
 				fluxstate.NewHelmReleaseReader(k8sClient, helmClient), NewMockEventRecorder(t))
 
 			result := step.Run(ctx, dogu)
@@ -495,7 +492,7 @@ func TestHelmReleaseStatusStep_stepResultForRelease(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			step := NewHelmReleaseStatusStep(NewMockK8sClient(t), nil, nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
+			step := NewHelmReleaseStatusStep(NewMockK8sClient(t), nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
 
 			got := step.stepResultForRelease(testCtx, tt.state, testDoguResource.DeepCopy(), nil)
 
@@ -553,7 +550,7 @@ func TestHelmReleaseStatusStep_stepResultForRelease(t *testing.T) {
 				Name:      testDoguName,
 			}
 			k8sClient, releaseReader := prepareClientAndHelmReader(t, release, doguResource, testAppVersion)
-			step := NewHelmReleaseStatusStep(k8sClient, nil, nil, &config.OperatorConfig{}, releaseReader, NewMockEventRecorder(t))
+			step := NewHelmReleaseStatusStep(k8sClient, nil, &config.OperatorConfig{}, releaseReader, NewMockEventRecorder(t))
 			state := fluxstate.ReleaseState{Phase: fluxstate.PhaseDeployed, EverDeployed: tt.everDeployed}
 
 			got := step.stepResultForRelease(testCtx, state, doguResource, release)
@@ -568,7 +565,7 @@ func TestHelmReleaseStatusStep_stepResultForRelease(t *testing.T) {
 	}
 
 	t.Run("unknown phase", func(t *testing.T) {
-		step := NewHelmReleaseStatusStep(NewMockK8sClient(t), nil, nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
+		step := NewHelmReleaseStatusStep(NewMockK8sClient(t), nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
 
 		got := step.stepResultForRelease(testCtx, fluxstate.ReleaseState{Phase: "Unknown"}, testDoguResource.DeepCopy(), nil)
 

@@ -27,8 +27,7 @@ const longWaitRequeueAfter = 5 * time.Minute
 type HelmReleaseStatusStep struct {
 	k8sClient             K8sClient
 	eventRecorder         EventRecorder
-	chartService          chartService
-	assembler             valueAssembler
+	resolver              valuesResolver
 	releaseReader         *fluxstate.HelmReleaseReader
 	helmReconcileInterval metav1.Duration
 	retryInterval         metav1.Duration
@@ -36,8 +35,7 @@ type HelmReleaseStatusStep struct {
 
 func NewHelmReleaseStatusStep(
 	k8sClient K8sClient,
-	chartService chartService,
-	assembler valueAssembler,
+	resolver valuesResolver,
 	operatorConfig *config.OperatorConfig,
 	releaseReader *fluxstate.HelmReleaseReader,
 	recorder EventRecorder,
@@ -45,8 +43,7 @@ func NewHelmReleaseStatusStep(
 	return &HelmReleaseStatusStep{
 		k8sClient:             k8sClient,
 		eventRecorder:         recorder,
-		chartService:          chartService,
-		assembler:             assembler,
+		resolver:              resolver,
 		releaseReader:         releaseReader,
 		helmReconcileInterval: metav1.Duration{Duration: operatorConfig.DoguHelmReconciliationInterval},
 		retryInterval:         metav1.Duration{Duration: operatorConfig.DoguHelmRetryInterval},

@@ -86,14 +86,10 @@ func newVolumeStatusFakeClient(doguResource *v3beta1.Dogu, funcs interceptor.Fun
 		Build()
 }
 
-func mockChartRendering(t *testing.T, doguResource *v3beta1.Dogu, rendered []*unstructured.Unstructured, renderErr error) (*mockChartService, *mockValueAssembler) {
-	cs := newMockChartService(t)
-	cs.EXPECT().DoguMetaValues(mock.Anything, doguResource).Return([]byte("meta"), true, nil)
-	cs.EXPECT().RuntimePatchTemplate(mock.Anything, doguResource).Return(nil, false, nil)
-	cs.EXPECT().Render(mock.Anything, doguResource, assembledValues).Return(rendered, renderErr)
-	as := newMockValueAssembler(t)
-	as.EXPECT().Assemble(mock.Anything, doguResource, []byte("meta"), []byte(nil)).Return(assembledValues, nil)
-	return cs, as
+func mockChartRendering(t *testing.T, doguResource *v3beta1.Dogu, rendered []*unstructured.Unstructured, renderErr error) *mockDoguRenderer {
+	renderer := newMockDoguRenderer(t)
+	renderer.EXPECT().Render(mock.Anything, doguResource).Return(rendered, renderErr)
+	return renderer
 }
 
 func TestVolumeStatusStep_Run(t *testing.T) {
@@ -124,9 +120,9 @@ func TestVolumeStatusStep_Run(t *testing.T) {
 			name: "write size, desired size, state and mounting workloads of each volume sorted by claim name",
 			setup: func(t *testing.T) (*VolumeStatusStep, *v3beta1.Dogu) {
 				doguResource := testDoguResource.DeepCopy()
-				cs, as := mockChartRendering(t, doguResource, renderedChart(t), nil)
+				renderer := mockChartRendering(t, doguResource, renderedChart(t), nil)
 				d := mockDiscovery(t, volumes)
-				return NewVolumeStatusStep(cs, as, d, newVolumeStatusFakeClient(doguResource, interceptor.Funcs{}), record.NewFakeRecorder(10)), doguResource
+				return NewVolumeStatusStep(renderer, d, newVolumeStatusFakeClient(doguResource, interceptor.Funcs{}), record.NewFakeRecorder(10)), doguResource
 			},
 			want:       doguv3.RequeueWithError(errors.New("failed to resize volumes: [db-nexus-2 db-nexus-3]"), v3beta1.ReasonResizingPVC),
 			wantStatus: expectedStatus,
@@ -138,9 +134,9 @@ func TestVolumeStatusStep_Run(t *testing.T) {
 				k8sClient := newVolumeStatusFakeClient(doguResource, interceptor.Funcs{})
 				// apply the old entries, so the step owns them and may remove them
 				require.NoError(t, applyVolumeStatus(testCtx, k8sClient, doguResource, expectedStatus))
-				cs, as := mockChartRendering(t, doguResource, renderedChart(t), nil)
+				renderer := mockChartRendering(t, doguResource, renderedChart(t), nil)
 				d := mockDiscovery(t, nil)
-				return NewVolumeStatusStep(cs, as, d, k8sClient, record.NewFakeRecorder(10)), doguResource
+				return NewVolumeStatusStep(renderer, d, k8sClient, record.NewFakeRecorder(10)), doguResource
 			},
 			want:       doguv3.Continue(),
 			wantStatus: nil,
@@ -150,7 +146,7 @@ func TestVolumeStatusStep_Run(t *testing.T) {
 			setup: func(t *testing.T) (*VolumeStatusStep, *v3beta1.Dogu) {
 				doguResource := testDoguResource.DeepCopy()
 				doguResource.Status.VolumeStatus = expectedStatus
-				cs, as := mockChartRendering(t, doguResource, renderedChart(t), nil)
+				renderer := mockChartRendering(t, doguResource, renderedChart(t), nil)
 				d := mockDiscovery(t, volumes)
 
 				// throw error on apply function, so that we notice if the apply is not skipped
@@ -159,7 +155,7 @@ func TestVolumeStatusStep_Run(t *testing.T) {
 						return assert.AnError
 					},
 				})
-				return NewVolumeStatusStep(cs, as, d, k8sClient, record.NewFakeRecorder(10)), doguResource
+				return NewVolumeStatusStep(renderer, d, k8sClient, record.NewFakeRecorder(10)), doguResource
 			},
 			want:       doguv3.RequeueWithError(errors.New("failed to resize volumes: [db-nexus-2 db-nexus-3]"), v3beta1.ReasonResizingPVC),
 			wantStatus: expectedStatus,
@@ -168,19 +164,19 @@ func TestVolumeStatusStep_Run(t *testing.T) {
 			name: "requeue when the chart cannot be rendered",
 			setup: func(t *testing.T) (*VolumeStatusStep, *v3beta1.Dogu) {
 				doguResource := testDoguResource.DeepCopy()
-				cs, as := mockChartRendering(t, doguResource, nil, assert.AnError)
-				return NewVolumeStatusStep(cs, as, NewMockVolumeDiscovery(t), newVolumeStatusFakeClient(doguResource, interceptor.Funcs{}), record.NewFakeRecorder(10)), doguResource
+				renderer := mockChartRendering(t, doguResource, nil, assert.AnError)
+				return NewVolumeStatusStep(renderer, NewMockVolumeDiscovery(t), newVolumeStatusFakeClient(doguResource, interceptor.Funcs{}), record.NewFakeRecorder(10)), doguResource
 			},
-			wantErr: "failed to render chart",
+			wantErr: assert.AnError.Error(),
 		},
 		{
 			name: "requeue when the workloads cannot be discovered",
 			setup: func(t *testing.T) (*VolumeStatusStep, *v3beta1.Dogu) {
 				doguResource := testDoguResource.DeepCopy()
-				cs, as := mockChartRendering(t, doguResource, renderedChart(t), nil)
+				renderer := mockChartRendering(t, doguResource, renderedChart(t), nil)
 				d := NewMockVolumeDiscovery(t)
 				d.EXPECT().Workloads(mock.Anything, testNamespace, testDoguName).Return(workloads.Workloads{}, assert.AnError)
-				return NewVolumeStatusStep(cs, as, d, newVolumeStatusFakeClient(doguResource, interceptor.Funcs{}), record.NewFakeRecorder(10)), doguResource
+				return NewVolumeStatusStep(renderer, d, newVolumeStatusFakeClient(doguResource, interceptor.Funcs{}), record.NewFakeRecorder(10)), doguResource
 			},
 			wantErr: "failed to discover workloads",
 		},
@@ -188,11 +184,11 @@ func TestVolumeStatusStep_Run(t *testing.T) {
 			name: "requeue when the volumes cannot be discovered",
 			setup: func(t *testing.T) (*VolumeStatusStep, *v3beta1.Dogu) {
 				doguResource := testDoguResource.DeepCopy()
-				cs, as := mockChartRendering(t, doguResource, renderedChart(t), nil)
+				renderer := mockChartRendering(t, doguResource, renderedChart(t), nil)
 				d := NewMockVolumeDiscovery(t)
 				d.EXPECT().Workloads(mock.Anything, testNamespace, testDoguName).Return(testWorkloads, nil)
 				d.EXPECT().Volumes(mock.Anything, testNamespace, testWorkloads).Return(nil, assert.AnError)
-				return NewVolumeStatusStep(cs, as, d, newVolumeStatusFakeClient(doguResource, interceptor.Funcs{}), record.NewFakeRecorder(10)), doguResource
+				return NewVolumeStatusStep(renderer, d, newVolumeStatusFakeClient(doguResource, interceptor.Funcs{}), record.NewFakeRecorder(10)), doguResource
 			},
 			wantErr: "failed to discover volumes",
 		},
@@ -203,9 +199,9 @@ func TestVolumeStatusStep_Run(t *testing.T) {
 				pvcWithoutRequest := volumePVC("data", "2Gi", "2Gi")
 				pvcWithoutRequest.TypeMeta = metav1.TypeMeta{APIVersion: "v1", Kind: "PersistentVolumeClaim"}
 				pvcWithoutRequest.Spec.Resources.Requests = nil
-				cs, as := mockChartRendering(t, doguResource, toUnstructured(t, &pvcWithoutRequest), nil)
+				renderer := mockChartRendering(t, doguResource, toUnstructured(t, &pvcWithoutRequest), nil)
 				d := mockDiscovery(t, volumes)
-				return NewVolumeStatusStep(cs, as, d, newVolumeStatusFakeClient(doguResource, interceptor.Funcs{}), record.NewFakeRecorder(10)), doguResource
+				return NewVolumeStatusStep(renderer, d, newVolumeStatusFakeClient(doguResource, interceptor.Funcs{}), record.NewFakeRecorder(10)), doguResource
 			},
 			wantErr: "failed to read desired volume sizes",
 		},
@@ -213,14 +209,14 @@ func TestVolumeStatusStep_Run(t *testing.T) {
 			name: "requeue when the status cannot be updated",
 			setup: func(t *testing.T) (*VolumeStatusStep, *v3beta1.Dogu) {
 				doguResource := testDoguResource.DeepCopy()
-				cs, as := mockChartRendering(t, doguResource, renderedChart(t), nil)
+				renderer := mockChartRendering(t, doguResource, renderedChart(t), nil)
 				d := mockDiscovery(t, volumes)
 				k8sClient := newVolumeStatusFakeClient(doguResource, interceptor.Funcs{
 					SubResourceApply: func(context.Context, client.Client, string, runtime.ApplyConfiguration, ...client.SubResourceApplyOption) error {
 						return assert.AnError
 					},
 				})
-				return NewVolumeStatusStep(cs, as, d, k8sClient, record.NewFakeRecorder(10)), doguResource
+				return NewVolumeStatusStep(renderer, d, k8sClient, record.NewFakeRecorder(10)), doguResource
 			},
 			wantErr: "failed to update volume status",
 		},
@@ -280,11 +276,11 @@ func TestVolumeStatusStep_RunReportsResizedVolumes(t *testing.T) {
 		}
 		volumes := []pvc.Volume{{PVC: volumePVC("data", "2Gi", "2Gi"), MountedBy: statefulSet},
 			{PVC: volumePVC("db-nexus-0", "5Gi", "5Gi"), MountedBy: statefulSet}}
-		cs, as := mockChartRendering(t, doguResource, renderedChart(t), nil)
+		renderer := mockChartRendering(t, doguResource, renderedChart(t), nil)
 		d := mockDiscovery(t, volumes)
 		recorder := record.NewFakeRecorder(10)
 
-		NewVolumeStatusStep(cs, as, d, newVolumeStatusFakeClient(doguResource, interceptor.Funcs{}), recorder).Run(testCtx, doguResource)
+		NewVolumeStatusStep(renderer, d, newVolumeStatusFakeClient(doguResource, interceptor.Funcs{}), recorder).Run(testCtx, doguResource)
 
 		require.Len(t, recorder.Events, 1)
 		assert.Equal(t, "Normal ResizingPVC Volume db-nexus-0 resized to 5Gi", <-recorder.Events)
@@ -296,10 +292,10 @@ func TestVolumeStatusStep_RunReportsResizedVolumes(t *testing.T) {
 			{ClaimName: "db-nexus-0", Size: resource.MustParse("3Gi"), DesiredSize: resource.MustParse("3Gi"), State: v3beta1.VolumeStatusStateReady},
 		}
 		volumes := []pvc.Volume{{PVC: volumePVC("db-nexus-0", "5Gi", "5Gi"), MountedBy: statefulSet}}
-		cs, as := mockChartRendering(t, doguResource, renderedChart(t), nil)
+		renderer := mockChartRendering(t, doguResource, renderedChart(t), nil)
 		d := mockDiscovery(t, volumes)
 		recorder := record.NewFakeRecorder(10)
-		step := NewVolumeStatusStep(cs, as, d, newVolumeStatusFakeClient(doguResource, interceptor.Funcs{}), recorder)
+		step := NewVolumeStatusStep(renderer, d, newVolumeStatusFakeClient(doguResource, interceptor.Funcs{}), recorder)
 
 		require.Equal(t, doguv3.Continue(), step.Run(testCtx, doguResource))
 
@@ -320,9 +316,9 @@ func TestVolumeStatusStep_RunWaitsForResize(t *testing.T) {
 			{PVC: volumePVC("data", "1Gi", "1Gi"), MountedBy: statefulSet},
 			{PVC: volumePVC("db-nexus-0", "5Gi", "5Gi", corev1.PersistentVolumeClaimFileSystemResizePending), MountedBy: statefulSet},
 		}
-		cs, as := mockChartRendering(t, doguResource, renderedChart(t), nil)
+		renderer := mockChartRendering(t, doguResource, renderedChart(t), nil)
 
-		result := NewVolumeStatusStep(cs, as, mockDiscovery(t, volumes), newVolumeStatusFakeClient(doguResource, interceptor.Funcs{}), record.NewFakeRecorder(10)).Run(testCtx, doguResource)
+		result := NewVolumeStatusStep(renderer, mockDiscovery(t, volumes), newVolumeStatusFakeClient(doguResource, interceptor.Funcs{}), record.NewFakeRecorder(10)).Run(testCtx, doguResource)
 
 		assert.Equal(t, doguv3.RequeueAfter(defaultRequeueAfter, v3beta1.ReasonResizingPVC, "waiting for volumes to reach their desired capacity: [data db-nexus-0]; if the storage only expands unmounted volumes, turn on offline volume expansion"), result)
 	})
@@ -333,9 +329,9 @@ func TestVolumeStatusStep_RunWaitsForResize(t *testing.T) {
 			{PVC: volumePVC("data", "1Gi", "1Gi"), MountedBy: statefulSet},
 			{PVC: volumePVC("db-nexus-0", "5Gi", "3Gi", corev1.PersistentVolumeClaimNodeResizeError), MountedBy: statefulSet},
 		}
-		cs, as := mockChartRendering(t, doguResource, renderedChart(t), nil)
+		renderer := mockChartRendering(t, doguResource, renderedChart(t), nil)
 
-		result := NewVolumeStatusStep(cs, as, mockDiscovery(t, volumes), newVolumeStatusFakeClient(doguResource, interceptor.Funcs{}), record.NewFakeRecorder(10)).Run(testCtx, doguResource)
+		result := NewVolumeStatusStep(renderer, mockDiscovery(t, volumes), newVolumeStatusFakeClient(doguResource, interceptor.Funcs{}), record.NewFakeRecorder(10)).Run(testCtx, doguResource)
 
 		assert.ErrorContains(t, result.Err, "failed to resize volumes: [db-nexus-0]")
 		assert.Equal(t, v3beta1.ReasonResizingPVC, result.ReadyReason)
@@ -349,9 +345,9 @@ func TestVolumeStatusStep_RunWaitsForResize(t *testing.T) {
 			doguResource := testDoguResource.DeepCopy()
 			modify(doguResource)
 			volumes := []pvc.Volume{{PVC: volumePVC("db-nexus-0", "5Gi", "3Gi"), MountedBy: statefulSet}}
-			cs, as := mockChartRendering(t, doguResource, renderedChart(t), nil)
+			renderer := mockChartRendering(t, doguResource, renderedChart(t), nil)
 
-			result := NewVolumeStatusStep(cs, as, mockDiscovery(t, volumes), newVolumeStatusFakeClient(doguResource, interceptor.Funcs{}), record.NewFakeRecorder(10)).Run(testCtx, doguResource)
+			result := NewVolumeStatusStep(renderer, mockDiscovery(t, volumes), newVolumeStatusFakeClient(doguResource, interceptor.Funcs{}), record.NewFakeRecorder(10)).Run(testCtx, doguResource)
 
 			assert.Equal(t, doguv3.Continue(), result)
 		})

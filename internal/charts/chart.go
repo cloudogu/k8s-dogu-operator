@@ -17,7 +17,10 @@ import (
 	"k8s.io/client-go/rest"
 )
 
-const doguValuesMetaFileName = "dogu-values-metadata.yaml"
+const (
+	doguValuesMetaFileName = "dogu-values-metadata.yaml"
+	doguUpgradesFileName   = "dogu-upgrade.yaml"
+)
 
 type ReleaseRef struct {
 	Name      string

@@ -1,10 +1,8 @@
 package install
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	doguv2 "github.com/cloudogu/k8s-dogu-lib/v3/api/v2"
@@ -12,14 +10,12 @@ import (
 	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/config"
 	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/resource"
 	stepsv3 "github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3"
-	values3 "github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/values"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/logging"
 	flux "github.com/fluxcd/helm-controller/api/v2"
 	fluxoci "github.com/fluxcd/source-controller/api/v1"
 	core "k8s.io/api/core/v1"
 	apiext "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
@@ -29,9 +25,9 @@ type EnsureHelmReleaseStep struct {
 	eventRecorder         EventRecorder
 	helmReconcileInterval metav1.Duration
 	retryInterval         metav1.Duration
-	chartService          chartService
-	assembler             valueAssembler
+	resolver              valuesResolver
 	disableWait           bool
+	modifiers             []releaseModifier
 }
 
 // EnsureHelmReleaseOption configures an EnsureHelmReleaseStep.
@@ -45,14 +41,21 @@ func WithoutWait() EnsureHelmReleaseOption {
 	}
 }
 
-func NewEnsureHelmReleaseStep(k8sClient K8sClient, operatorConfig *config.OperatorConfig, chartService chartService, assembler valueAssembler, recorder EventRecorder, opts ...EnsureHelmReleaseOption) *EnsureHelmReleaseStep {
+// WithReleaseModifier adjusts the desired HelmRelease after its spec has been built, in the given order.
+// The spec is built on every reconcile, so an adjustment is undone once a modifier no longer applies it.
+func WithReleaseModifier(modifiers ...releaseModifier) EnsureHelmReleaseOption {
+	return func(step *EnsureHelmReleaseStep) {
+		step.modifiers = append(step.modifiers, modifiers...)
+	}
+}
+
+func NewEnsureHelmReleaseStep(k8sClient K8sClient, operatorConfig *config.OperatorConfig, resolver valuesResolver, recorder EventRecorder, opts ...EnsureHelmReleaseOption) *EnsureHelmReleaseStep {
 	step := &EnsureHelmReleaseStep{
 		k8sClient:             k8sClient,
 		eventRecorder:         recorder,
 		helmReconcileInterval: metav1.Duration{Duration: operatorConfig.DoguHelmReconciliationInterval},
 		retryInterval:         metav1.Duration{Duration: operatorConfig.DoguHelmRetryInterval},
-		chartService:          chartService,
-		assembler:             assembler,
+		resolver:              resolver,
 	}
 
 	for _, opt := range opts {
@@ -66,7 +69,7 @@ func (ehr *EnsureHelmReleaseStep) Run(ctx context.Context, doguResource *doguv3.
 	if doguResource.Spec.PauseReconciliation {
 		return stepsv3.Continue()
 	}
-	combinedValues, err := combineValues(ctx, doguResource, ehr.chartService, ehr.assembler)
+	combinedValues, err := combineValues(ctx, doguResource, ehr.resolver)
 	if err != nil {
 		return stepsv3.RequeueWithError(fmt.Errorf("failed to prepare HelmRelease values for dogu %s/%s: %w", doguResource.Namespace, doguResource.Name, err), doguv3.ReasonInstalling)
 	}
@@ -82,6 +85,13 @@ func (ehr *EnsureHelmReleaseStep) Run(ctx context.Context, doguResource *doguv3.
 		configureHelmRelease(release, doguResource, combinedValues, &ehr.retryInterval, &ehr.helmReconcileInterval)
 		release.Spec.Install.DisableWait = ehr.disableWait
 		release.Spec.Upgrade.DisableWait = ehr.disableWait
+
+		for _, modifier := range ehr.modifiers {
+			if lErr := modifier.Modify(ctx, doguResource, release); lErr != nil {
+				return lErr
+			}
+		}
+
 		return controllerutil.SetControllerReference(doguResource, release, ehr.k8sClient.Scheme())
 	})
 
@@ -157,8 +167,8 @@ func configureHelmRelease(release *flux.HelmRelease, doguResource *doguv3.Dogu, 
 	}
 }
 
-func combineValues(ctx context.Context, dogu *doguv3.Dogu, chartService chartService, assembler valueAssembler) (*apiext.JSON, error) {
-	values, err := assembleValues(ctx, dogu, chartService, assembler)
+func combineValues(ctx context.Context, dogu *doguv3.Dogu, resolver valuesResolver) (*apiext.JSON, error) {
+	values, err := resolver.Resolve(ctx, dogu)
 	if err != nil {
 		return nil, err
 	}
@@ -169,43 +179,4 @@ func combineValues(ctx context.Context, dogu *doguv3.Dogu, chartService chartSer
 	}
 
 	return &apiext.JSON{Raw: valueBytes}, nil
-}
-
-func renderChart(ctx context.Context, chartService chartService, assembler valueAssembler, doguResource *doguv3.Dogu) ([]*unstructured.Unstructured, error) {
-	values, err := assembleValues(ctx, doguResource, chartService, assembler)
-	if err != nil {
-		return nil, err
-	}
-
-	rendered, err := chartService.Render(ctx, doguResource, values)
-	if err != nil {
-		return nil, fmt.Errorf("failed to render chart: %w", err)
-	}
-
-	return rendered, nil
-}
-
-func assembleValues(ctx context.Context, dogu *doguv3.Dogu, chartService chartService, assembler valueAssembler) (values3.Values, error) {
-	valuesMeta, _, err := chartService.DoguMetaValues(ctx, dogu)
-	if err != nil {
-		return nil, fmt.Errorf("failed to retrieve dogu metadata values: %w", err)
-	}
-
-	runtimePatchTemplate, found, err := chartService.RuntimePatchTemplate(ctx, dogu)
-	if err != nil {
-		return nil, fmt.Errorf("failed to retrieve runtime patch template: %w", err)
-	}
-
-	isEmpty := len(bytes.TrimSpace(runtimePatchTemplate)) == 0
-	emptyPatchFileExists := found && isEmpty
-	if emptyPatchFileExists {
-		return nil, errors.New(values3.RuntimePatchTemplateFileName + " must not be empty")
-	}
-
-	values, err := assembler.Assemble(ctx, dogu, valuesMeta, runtimePatchTemplate)
-	if err != nil {
-		return nil, fmt.Errorf("failed to assemble dogu values: %w", err)
-	}
-
-	return values, nil
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3/deletion"
 	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3/install"
 	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3/migration"
+	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3/upgrade"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -55,10 +56,13 @@ func TestNewDoguInstallOrChangeUseCase(t *testing.T) {
 	clientMock := NewMockK8sClient(t)
 	recorderMock := NewMockEventRecorder(t)
 	finalizerStep := &install.CreateFinalizerStep{}
+	validateUpgradeStep := &upgrade.ValidateUpgradeStep{}
+	upgradeSuspendStep := &install.SuspendHelmReleaseStep{}
 	ensureOCIStep := &install.EnsureOCIRepositoryStep{}
 	waitOCIStep := &install.WaitForOCIRepositoryReadyStep{}
 	validateChartStep := &install.ValidateChartStep{}
 	suspendStep := &install.SuspendHelmReleaseStep{}
+	scaleDownForUpgradeStep := &install.ScaleDownForUpgradeStep{}
 	requestVolumeResizeStep := &install.RequestVolumeResizeStep{}
 	helmReleaseStep := &install.EnsureHelmReleaseStep{}
 	helmReleaseStatusStep := &install.HelmReleaseStatusStep{}
@@ -68,10 +72,13 @@ func TestNewDoguInstallOrChangeUseCase(t *testing.T) {
 
 	got := NewDoguInstallOrChangeUseCase(
 		finalizerStep,
+		validateUpgradeStep,
+		upgradeSuspendStep,
 		ensureOCIStep,
 		waitOCIStep,
 		validateChartStep,
 		suspendStep,
+		scaleDownForUpgradeStep,
 		requestVolumeResizeStep,
 		helmReleaseStep,
 		helmReleaseStatusStep,
@@ -85,11 +92,14 @@ func TestNewDoguInstallOrChangeUseCase(t *testing.T) {
 	wantTypes := []string{
 		"*install.ExportModeStep",
 		"*install.CreateFinalizerStep",
+		"*upgrade.ValidateUpgradeStep",
+		"*install.SuspendHelmReleaseStep",
 		"*install.EnsureOCIRepositoryStep",
 		"*install.WaitForOCIRepositoryReadyStep",
 		"*install.ValidateChartStep",
 		"*install.SuspendHelmReleaseStep",
 		"*install.StopWorkloadsStep",
+		"*install.ScaleDownForUpgradeStep",
 		"*install.RequestVolumeResizeStep",
 		"*install.EnsureHelmReleaseStep",
 		"*install.HelmReleaseStatusStep",

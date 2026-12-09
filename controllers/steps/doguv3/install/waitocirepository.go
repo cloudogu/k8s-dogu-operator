@@ -49,6 +49,13 @@ func (wor *WaitForOCIRepositoryReadyStep) Run(ctx context.Context, doguResource 
 		return stepsv3.RequeueWithError(fmt.Errorf("failed to get OCIRepository: %w", err), v3beta1.ReasonInstalling)
 	}
 
+	// The conditions still describe the previous generation, e.g. right after the chart version changed.
+	// Requeue without error until the source-controller has processed the current one, as the chart provider requires.
+	if repo.Status.ObservedGeneration != repo.Generation {
+		msg := fmt.Sprintf("waiting for the source-controller to process generation %d of the OCIRepository", repo.Generation)
+		return stepsv3.RequeueAfter(defaultRequeueAfter, v3beta1.ReasonInstalling, msg)
+	}
+
 	// Not ready yet, update status and requeue
 	if !metautil.IsStatusConditionTrue(repo.Status.Conditions, meta.ReadyCondition) {
 		return wor.updateChartUnavailableStatus(ctx, doguResource, repo)
