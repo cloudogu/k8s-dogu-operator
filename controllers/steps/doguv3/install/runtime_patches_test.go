@@ -48,6 +48,10 @@ func (a runtimeChartArchive) GetChartArchive(context.Context, *v3beta1.Dogu) ([]
 	return a, nil
 }
 
+func (a runtimeChartArchive) ArtifactSource(context.Context, *v3beta1.Dogu) (charts.ArtifactSource, error) {
+	return charts.ArtifactSource{}, nil
+}
+
 // runtimePatchChart is a chart whose only value file is the given runtime patch template.
 type runtimePatchChart []byte
 

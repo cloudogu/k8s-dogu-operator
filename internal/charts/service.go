@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/cloudogu/dogu-lib/doguv3"
+	"github.com/cloudogu/dogu-lib/doguv3/descriptor"
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/values"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/flux"
@@ -137,6 +139,32 @@ func (s *Service) HasMigrationJob(ctx context.Context, doguResource *v3beta1.Dog
 	return found, nil
 }
 
+// Descriptor derives the descriptor of the dogu version whose chart is currently cached.
+// Namespace, chart URL and publication time do not come from the chart itself but from the dogu resource and
+// the OCIRepository.
+func (s *Service) Descriptor(ctx context.Context, doguResource *v3beta1.Dogu) (*doguv3.Dogu, error) {
+	archive, err := s.archiveFor(ctx, doguResource)
+	if err != nil {
+		return nil, err
+	}
+
+	source, err := s.loader.ArtifactSource(ctx, doguResource)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get chart artifact source: %w", err)
+	}
+
+	desc, err := descriptor.FromChartArchive(archive, descriptor.Source{
+		DoguNamespace: doguResource.Spec.DoguNamespace,
+		ChartURL:      source.ChartURL,
+		PublishedAt:   source.PublishedAt,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to derive descriptor of dogu %s: %w", doguResource.Spec.Name, err)
+	}
+
+	return desc, nil
+}
+
 // Evict drops a dogu's cached chart. Call it when the delete-finalizer runs so the cache does not grow
 // unbounded across the operator's lifetime.
 func (s *Service) Evict(doguResource *v3beta1.Dogu) {
@@ -151,14 +179,7 @@ func (s *Service) Evict(doguResource *v3beta1.Dogu) {
 // only re-downloaded when the artifact digest changes, but the chart is parsed new on every call so
 // callers receive an independently mutable instance (dependency processing mutates it in place).
 func (s *Service) chartFor(ctx context.Context, doguResource *v3beta1.Dogu) (*chart, error) {
-	key := client.ObjectKeyFromObject(doguResource)
-
-	digest, err := s.loader.ArtifactDigest(ctx, doguResource)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get chart artifact digest: %w", err)
-	}
-
-	data, err := s.artifactBytes(ctx, doguResource, key, digest)
+	data, err := s.archiveFor(ctx, doguResource)
 	if err != nil {
 		return nil, err
 	}
@@ -173,6 +194,17 @@ func (s *Service) chartFor(ctx context.Context, doguResource *v3beta1.Dogu) (*ch
 		ref:  releaseRefFor(doguResource),
 		caps: s.caps,
 	}, nil
+}
+
+// archiveFor returns the raw chart archive bytes of the dogu from the cache, downloading them only
+// when the artifact digest has changed.
+func (s *Service) archiveFor(ctx context.Context, doguResource *v3beta1.Dogu) ([]byte, error) {
+	digest, err := s.loader.ArtifactDigest(ctx, doguResource)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get chart artifact digest: %w", err)
+	}
+
+	return s.artifactBytes(ctx, doguResource, client.ObjectKeyFromObject(doguResource), digest)
 }
 
 // artifactBytes returns the cached chart archive bytes for the dogu, downloading and caching them

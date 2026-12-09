@@ -27,6 +27,9 @@ var _ ChartProvider = &MockChartProvider{}
 //			ArtifactDigestFunc: func(ctx context.Context, doguResource *v3beta1.Dogu) (string, error) {
 //				panic("mock out the ArtifactDigest method")
 //			},
+//			ArtifactSourceFunc: func(ctx context.Context, doguResource *v3beta1.Dogu) (ArtifactSource, error) {
+//				panic("mock out the ArtifactSource method")
+//			},
 //			GetChartArchiveFunc: func(ctx context.Context, doguResource *v3beta1.Dogu) ([]byte, error) {
 //				panic("mock out the GetChartArchive method")
 //			},
@@ -40,6 +43,9 @@ type MockChartProvider struct {
 	// ArtifactDigestFunc mocks the ArtifactDigest method.
 	ArtifactDigestFunc func(ctx context.Context, doguResource *v3beta1.Dogu) (string, error)
 
+	// ArtifactSourceFunc mocks the ArtifactSource method.
+	ArtifactSourceFunc func(ctx context.Context, doguResource *v3beta1.Dogu) (ArtifactSource, error)
+
 	// GetChartArchiveFunc mocks the GetChartArchive method.
 	GetChartArchiveFunc func(ctx context.Context, doguResource *v3beta1.Dogu) ([]byte, error)
 
@@ -47,6 +53,13 @@ type MockChartProvider struct {
 	calls struct {
 		// ArtifactDigest holds details about calls to the ArtifactDigest method.
 		ArtifactDigest []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// DoguResource is the doguResource argument value.
+			DoguResource *v3beta1.Dogu
+		}
+		// ArtifactSource holds details about calls to the ArtifactSource method.
+		ArtifactSource []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// DoguResource is the doguResource argument value.
@@ -61,6 +74,7 @@ type MockChartProvider struct {
 		}
 	}
 	lockArtifactDigest  sync.RWMutex
+	lockArtifactSource  sync.RWMutex
 	lockGetChartArchive sync.RWMutex
 }
 
@@ -97,6 +111,42 @@ func (mock *MockChartProvider) ArtifactDigestCalls() []struct {
 	mock.lockArtifactDigest.RLock()
 	calls = mock.calls.ArtifactDigest
 	mock.lockArtifactDigest.RUnlock()
+	return calls
+}
+
+// ArtifactSource calls ArtifactSourceFunc.
+func (mock *MockChartProvider) ArtifactSource(ctx context.Context, doguResource *v3beta1.Dogu) (ArtifactSource, error) {
+	if mock.ArtifactSourceFunc == nil {
+		panic("MockChartProvider.ArtifactSourceFunc: method is nil but ChartProvider.ArtifactSource was just called")
+	}
+	callInfo := struct {
+		Ctx          context.Context
+		DoguResource *v3beta1.Dogu
+	}{
+		Ctx:          ctx,
+		DoguResource: doguResource,
+	}
+	mock.lockArtifactSource.Lock()
+	mock.calls.ArtifactSource = append(mock.calls.ArtifactSource, callInfo)
+	mock.lockArtifactSource.Unlock()
+	return mock.ArtifactSourceFunc(ctx, doguResource)
+}
+
+// ArtifactSourceCalls gets all the calls that were made to ArtifactSource.
+// Check the length with:
+//
+//	len(mockedChartProvider.ArtifactSourceCalls())
+func (mock *MockChartProvider) ArtifactSourceCalls() []struct {
+	Ctx          context.Context
+	DoguResource *v3beta1.Dogu
+} {
+	var calls []struct {
+		Ctx          context.Context
+		DoguResource *v3beta1.Dogu
+	}
+	mock.lockArtifactSource.RLock()
+	calls = mock.calls.ArtifactSource
+	mock.lockArtifactSource.RUnlock()
 	return calls
 }
 

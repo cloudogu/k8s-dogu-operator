@@ -34,8 +34,8 @@ github.com/cloudogu/ces-commons-lib v0.3.0 h1:HPf18pTLHGmAZpJb/H6pBrqxKcAUH6KhFr
 github.com/cloudogu/ces-commons-lib v0.3.0/go.mod h1:4rvR2RTDDaz5a6OZ1fW27G0MOnl5I3ackeiHxt4gn3o=
 github.com/cloudogu/cesapp-lib v0.19.0 h1:I3sHP2sfXRQZx0k+tRj235XFpRVQh7aKStpqOWyzxQA=
 github.com/cloudogu/cesapp-lib v0.19.0/go.mod h1:Z8Z96gdqTuVs5RzqMgF1d52c2qAIzQxaVFMwuYHIeiU=
-github.com/cloudogu/dogu-lib v1.2.0 h1:lDxaUchlT85PC9dMItSCs1jCuAjJXjMhtGO3C1e3FSU=
-github.com/cloudogu/dogu-lib v1.2.0/go.mod h1:km+seNQu2QcH7x4862MEFh0Npont5uhOikuU/ykc4VM=
+github.com/cloudogu/dogu-lib v0.0.0-20261208124936-3559d3cf553f h1:b6oRY/EC21BaZTE4jViR0Fxyxrzbl62NR1AATDW8Gf0=
+github.com/cloudogu/dogu-lib v0.0.0-20261208124936-3559d3cf553f/go.mod h1:o8mZ35+Mt9E91VbLNwvK8HABi5KRNT+2gKc1RB0evqY=
 github.com/cloudogu/k8s-apply-lib v0.5.0 h1:XeQKwTgT8FIozpqyPO/b09LAenPswBilmatw/+1L4fI=
 github.com/cloudogu/k8s-apply-lib v0.5.0/go.mod h1:jR/+7q47O5gb++4gVsmEElT8/EJoi+Msw2dVzArTPW0=
 github.com/cloudogu/k8s-auth-registration-lib v1.0.0 h1:rk7dBC/CouPcWKH+eO9QlpJEfhpupYfO9iIwQg7YYjk=

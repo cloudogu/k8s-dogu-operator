@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/flux"
@@ -449,4 +450,104 @@ func Test_Service_ValidateValues(t *testing.T) {
 		require.Error(t, err)
 		assert.ErrorContains(t, err, "failed to get chart artifact digest")
 	})
+}
+
+func Test_Service_Descriptor(t *testing.T) {
+	ctx := context.Background()
+	const chartURL = "oci://registry.cloudogu.com/official/dogu/v3/charts/baseline"
+	publishedAt := time.Date(2026, 5, 6, 9, 57, 4, 0, time.UTC)
+	dogu := testDogu("ecosystem", "baseline")
+	dogu.Spec.Name = "baseline"
+	dogu.Spec.DoguNamespace = "official"
+
+	sourceLoader := func(archive []byte) *MockChartProvider {
+		loader := staticLoader("d", archive)
+		loader.ArtifactSourceFunc = func(context.Context, *v3beta1.Dogu) (ArtifactSource, error) {
+			return ArtifactSource{ChartURL: chartURL, PublishedAt: publishedAt}, nil
+		}
+		return loader
+	}
+
+	t.Run("derives the descriptor from the chart and the artifact source", func(t *testing.T) {
+		s := NewService(sourceLoader(v3ChartArchive(t)), nil, chartcommon.DefaultCapabilities, installResolver())
+
+		actual, err := s.Descriptor(ctx, dogu)
+
+		require.NoError(t, err)
+		assert.Equal(t, "baseline", actual.Name)
+		assert.Equal(t, "0.0.1", actual.Version)
+		assert.Equal(t, "1.6.1-2", actual.AppVersion)
+		assert.Equal(t, "official", actual.DoguNamespace)
+		assert.Equal(t, chartURL, actual.Chart)
+		assert.Equal(t, publishedAt, actual.PublishedAt)
+		assert.Equal(t, []string{"registry.cloudogu.com/official/baseline:1.6.1-2"}, actual.Images)
+	})
+
+	t.Run("keeps the zero publication time when the artifact has none", func(t *testing.T) {
+		loader := sourceLoader(v3ChartArchive(t))
+		loader.ArtifactSourceFunc = func(context.Context, *v3beta1.Dogu) (ArtifactSource, error) {
+			return ArtifactSource{ChartURL: chartURL}, nil
+		}
+		s := NewService(loader, nil, chartcommon.DefaultCapabilities, installResolver())
+
+		actual, err := s.Descriptor(ctx, dogu)
+
+		require.NoError(t, err)
+		assert.True(t, actual.PublishedAt.IsZero())
+	})
+
+	t.Run("propagates archive error", func(t *testing.T) {
+		loader := sourceLoader(nil)
+		loader.GetChartArchiveFunc = func(context.Context, *v3beta1.Dogu) ([]byte, error) {
+			return nil, assert.AnError
+		}
+		s := NewService(loader, nil, chartcommon.DefaultCapabilities, installResolver())
+
+		_, err := s.Descriptor(ctx, dogu)
+
+		require.ErrorIs(t, err, assert.AnError)
+		assert.ErrorContains(t, err, "failed to get chart archive")
+	})
+
+	t.Run("propagates artifact source error", func(t *testing.T) {
+		loader := sourceLoader(v3ChartArchive(t))
+		loader.ArtifactSourceFunc = func(context.Context, *v3beta1.Dogu) (ArtifactSource, error) {
+			return ArtifactSource{}, assert.AnError
+		}
+		s := NewService(loader, nil, chartcommon.DefaultCapabilities, installResolver())
+
+		_, err := s.Descriptor(ctx, dogu)
+
+		require.ErrorIs(t, err, assert.AnError)
+		assert.ErrorContains(t, err, "failed to get chart artifact source")
+	})
+
+	t.Run("propagates error of the lib for a chart that is no v3 dogu", func(t *testing.T) {
+		s := NewService(sourceLoader(testChartArchive(t, "baseline")), nil, chartcommon.DefaultCapabilities, installResolver())
+
+		_, err := s.Descriptor(ctx, dogu)
+
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "failed to derive descriptor of dogu baseline")
+		assert.ErrorContains(t, err, "is no v3 Dogu")
+	})
+}
+
+// v3ChartArchive builds the smallest chart archive that the dogu-lib accepts as a v3 dogu.
+func v3ChartArchive(t *testing.T) []byte {
+	t.Helper()
+	c := &helmChart.Chart{
+		Metadata: &helmChart.Metadata{
+			APIVersion:  helmChart.APIVersionV2,
+			Name:        "baseline",
+			Version:     "0.0.1",
+			AppVersion:  "1.6.1-2",
+			Annotations: map[string]string{"dogu.cloudogu.com/api-version": "v3"},
+		},
+		Files: []*chartcommon.File{{
+			Name: "mirror-patch-tpl.yaml",
+			Data: []byte("apiVersion: v1\nvalues:\n  images:\n    baseline: registry.cloudogu.com/official/baseline:1.6.1-2\n"),
+		}},
+	}
+	return saveChartArchive(t, c)
 }

@@ -10,11 +10,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
 	"github.com/fluxcd/pkg/apis/meta"
 	flux "github.com/fluxcd/source-controller/api/v1"
 	"github.com/opencontainers/go-digest"
+	ociv1 "github.com/opencontainers/image-spec/specs-go/v1"
 	chartarchive "helm.sh/helm/v4/pkg/chart/loader/archive"
 	"helm.sh/helm/v4/pkg/chart/v2/loader"
 	metautil "k8s.io/apimachinery/pkg/api/meta"
@@ -77,6 +79,33 @@ func (provider *chartProvider) GetChartArchive(ctx context.Context, doguResource
 	}
 
 	return archive, nil
+}
+
+func (provider *chartProvider) ArtifactSource(ctx context.Context, doguResource *v3beta1.Dogu) (ArtifactSource, error) {
+	repository, err := provider.getRepository(ctx, doguResource)
+	if err != nil {
+		return ArtifactSource{}, fmt.Errorf("failed to get repository: %w", err)
+	}
+
+	return ArtifactSource{
+		ChartURL:    repository.Spec.URL,
+		PublishedAt: artifactCreationTime(repository),
+	}, nil
+}
+
+// artifactCreationTime returns the OCI creation time from the artifact metadata.
+// A missing or malformed value yields the zero time.
+func artifactCreationTime(repository *flux.OCIRepository) time.Time {
+	if repository.Status.Artifact == nil {
+		return time.Time{}
+	}
+
+	created, err := time.Parse(time.RFC3339, repository.Status.Artifact.Metadata[ociv1.AnnotationCreated])
+	if err != nil {
+		return time.Time{}
+	}
+
+	return created
 }
 
 func (provider *chartProvider) getRepository(ctx context.Context, doguResource *v3beta1.Dogu) (*flux.OCIRepository, error) {

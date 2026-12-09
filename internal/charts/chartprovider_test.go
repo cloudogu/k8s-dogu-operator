@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
 	"github.com/fluxcd/pkg/apis/meta"
@@ -82,6 +83,60 @@ func TestChartProviderArtifactDigestRejectsUnavailableRepository(t *testing.T) {
 
 	assert.Empty(t, actual)
 	require.Error(t, err)
+}
+
+func TestChartProviderArtifactSource(t *testing.T) {
+	const chartURL = "oci://registry.cloudogu.com/official/dogu/v3/charts/postgresql"
+	archive := createTestChartArchive(t)
+	noDownload := roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, assert.AnError
+	})
+
+	t.Run("returns the chart URL and the creation time of the artifact", func(t *testing.T) {
+		repository := readyRepository(archive)
+		repository.Spec.URL = chartURL
+		repository.Status.Artifact.Metadata = map[string]string{"org.opencontainers.image.created": "2026-05-06T09:57:04.927Z"}
+		provider := newTestProvider(t, repository, noDownload)
+
+		actual, err := provider.ArtifactSource(context.Background(), testDoguResource())
+
+		require.NoError(t, err)
+		assert.Equal(t, chartURL, actual.ChartURL)
+		assert.Equal(t, time.Date(2026, 5, 6, 9, 57, 4, 927000000, time.UTC), actual.PublishedAt.UTC())
+	})
+
+	t.Run("returns zero creation time when the annotation is missing", func(t *testing.T) {
+		repository := readyRepository(archive)
+		repository.Spec.URL = chartURL
+		provider := newTestProvider(t, repository, noDownload)
+
+		actual, err := provider.ArtifactSource(context.Background(), testDoguResource())
+
+		require.NoError(t, err)
+		assert.Equal(t, chartURL, actual.ChartURL)
+		assert.True(t, actual.PublishedAt.IsZero())
+	})
+
+	t.Run("returns zero creation time when the annotation is not a timestamp", func(t *testing.T) {
+		repository := readyRepository(archive)
+		repository.Spec.URL = chartURL
+		repository.Status.Artifact.Metadata = map[string]string{"org.opencontainers.image.created": "yesterday"}
+		provider := newTestProvider(t, repository, noDownload)
+
+		actual, err := provider.ArtifactSource(context.Background(), testDoguResource())
+
+		require.NoError(t, err)
+		assert.True(t, actual.PublishedAt.IsZero())
+	})
+
+	t.Run("rejects an unavailable repository", func(t *testing.T) {
+		provider := newTestProvider(t, nil, noDownload)
+
+		_, err := provider.ArtifactSource(context.Background(), testDoguResource())
+
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "failed to get repository")
+	})
 }
 
 func TestChartProviderRejectsUnavailableRepositoriesBeforeDownloading(t *testing.T) {
