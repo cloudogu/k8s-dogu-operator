@@ -9,7 +9,7 @@ require (
 	github.com/cloudogu/dogu-lib v1.2.0
 	github.com/cloudogu/k8s-apply-lib v0.5.0
 	github.com/cloudogu/k8s-auth-registration-lib v1.0.0
-	github.com/cloudogu/k8s-dogu-lib/v3 v3.2.3-0.20261208143106-0bb5ad496300
+	github.com/cloudogu/k8s-dogu-lib/v3 v3.2.3-0.20261209125618-c71e9b5e0227
 	github.com/cloudogu/k8s-exposition-lib v1.0.0
 	github.com/cloudogu/k8s-host-change v0.8.1
 	github.com/cloudogu/k8s-registry-lib v1.0.0

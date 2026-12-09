@@ -40,8 +40,6 @@ github.com/cloudogu/k8s-apply-lib v0.5.0 h1:XeQKwTgT8FIozpqyPO/b09LAenPswBilmatw
 github.com/cloudogu/k8s-apply-lib v0.5.0/go.mod h1:jR/+7q47O5gb++4gVsmEElT8/EJoi+Msw2dVzArTPW0=
 github.com/cloudogu/k8s-auth-registration-lib v1.0.0 h1:rk7dBC/CouPcWKH+eO9QlpJEfhpupYfO9iIwQg7YYjk=
 github.com/cloudogu/k8s-auth-registration-lib v1.0.0/go.mod h1:PltBfG8QfrZNcayG33azghsq3O0anl4oJH2mWnx2oo8=
-github.com/cloudogu/k8s-dogu-lib/v3 v3.6.0 h1:/FldrwBnpdKyzXqhL+3n31xGJmUevOdFgTU+i+5KL54=
-github.com/cloudogu/k8s-dogu-lib/v3 v3.6.0/go.mod h1:up4m1SOcOGDxD3EIu21fl3PEcjPfOHkHvaCKK48h0Ro=
 github.com/cloudogu/k8s-dogu-lib/v3 v3.2.3-0.20261023144438-9a9e79137c3c h1:VH/YPaAaSDX3JqYrWenFgneFMG652kdSpPs+5g5ePeY=
 github.com/cloudogu/k8s-dogu-lib/v3 v3.2.3-0.20261023144438-9a9e79137c3c/go.mod h1:up4m1SOcOGDxD3EIu21fl3PEcjPfOHkHvaCKK48h0Ro=
 github.com/cloudogu/k8s-dogu-lib/v3 v3.2.3-0.20261204091311-228eea08ca20 h1:PMSwujbHiv5yJhQhWPPUuSQICEW2BI97ZHJIyM48wkw=
@@ -58,6 +56,10 @@ github.com/cloudogu/k8s-dogu-lib/v3 v3.2.3-0.20261208104312-bc7dfa79b771 h1:dopV
 github.com/cloudogu/k8s-dogu-lib/v3 v3.2.3-0.20261208104312-bc7dfa79b771/go.mod h1:up4m1SOcOGDxD3EIu21fl3PEcjPfOHkHvaCKK48h0Ro=
 github.com/cloudogu/k8s-dogu-lib/v3 v3.2.3-0.20261208143106-0bb5ad496300 h1:mWybchax2aa8LsZETLJ0wUEL995hCmUxdrLSkl8Dze4=
 github.com/cloudogu/k8s-dogu-lib/v3 v3.2.3-0.20261208143106-0bb5ad496300/go.mod h1:up4m1SOcOGDxD3EIu21fl3PEcjPfOHkHvaCKK48h0Ro=
+github.com/cloudogu/k8s-dogu-lib/v3 v3.2.3-0.20261209125618-c71e9b5e0227 h1:uwaIk02NHh4m4HY8L2ZTU5rEDXH598a9cdWr80ufqrA=
+github.com/cloudogu/k8s-dogu-lib/v3 v3.2.3-0.20261209125618-c71e9b5e0227/go.mod h1:up4m1SOcOGDxD3EIu21fl3PEcjPfOHkHvaCKK48h0Ro=
+github.com/cloudogu/k8s-dogu-lib/v3 v3.6.0 h1:/FldrwBnpdKyzXqhL+3n31xGJmUevOdFgTU+i+5KL54=
+github.com/cloudogu/k8s-dogu-lib/v3 v3.6.0/go.mod h1:up4m1SOcOGDxD3EIu21fl3PEcjPfOHkHvaCKK48h0Ro=
 github.com/cloudogu/k8s-exposition-lib v1.0.0 h1:WKL8oXt3N9CVH3WNuLUbbkmBAUjs1CcEvOoUnlnFtAo=
 github.com/cloudogu/k8s-exposition-lib v1.0.0/go.mod h1:psu5GdaD2wjUGVY9njtfmUjnxi4QX4Ks4txS8pGQhgY=
 github.com/cloudogu/k8s-host-change v0.8.1 h1:PlhYfqdk9bTiv5LnjIXK+d+1ubjM80Zp3gSKu77E5Dw=
