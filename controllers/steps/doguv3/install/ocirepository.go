@@ -74,7 +74,7 @@ func (eor *EnsureOCIRepositoryStep) Run(ctx context.Context, doguResource *v3bet
 	source, err := eor.resolveChartSource(ctx, doguResource)
 	if err != nil {
 		if doguv3reg.IsGenericError(err) || doguv3reg.IsUnauthorizedError(err) || doguv3reg.IsForbiddenError(err) || doguv3reg.IsNotFoundError(err) {
-			return stepsv3.Abort(v3beta1.ReasonDownloadFailed, err.Error())
+			return stepsv3.Abort(v3beta1.ReasonInstalling, err.Error())
 		}
 
 		return stepsv3.RequeueWithError(err, v3beta1.ReasonInstalling)

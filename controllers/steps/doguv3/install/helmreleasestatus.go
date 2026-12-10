@@ -122,7 +122,7 @@ func (hrs *HelmReleaseStatusStep) stepResultForRelease(ctx context.Context, stat
 
 	switch state.Phase {
 	case fluxstate.PhaseChartUnavailable:
-		return stepsv3.Abort(v3beta1.ReasonDownloadFailed, state.Message)
+		return stepsv3.Abort(reason, state.Message)
 	case fluxstate.PhaseInstalling:
 		return stepsv3.RequeueAfter(defaultRequeueAfter, v3beta1.ReasonInstalling, state.Message)
 	case fluxstate.PhaseUpgrading:

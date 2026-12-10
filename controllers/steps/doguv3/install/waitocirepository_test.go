@@ -250,7 +250,7 @@ func TestWaitForOCIRepositoryReadyStep_updateChartUnavailableStatus(t *testing.T
 					},
 				},
 			},
-			want: doguv3.Abort(v3beta1.ReasonDownloadFailed, "other error"),
+			want: doguv3.Abort(v3beta1.ReasonInstalling, "other error"),
 			assertFn: func(t *testing.T, doguResource *v3beta1.Dogu) {
 				conditions := doguResource.Status.Conditions
 				assert.Len(t, conditions, 1)
@@ -285,7 +285,7 @@ func TestWaitForOCIRepositoryReadyStep_updateChartUnavailableStatus(t *testing.T
 					},
 				},
 			},
-			want: doguv3.Abort(v3beta1.ReasonDownloadFailed, "invalid credentials"),
+			want: doguv3.Abort(v3beta1.ReasonInstalling, "invalid credentials"),
 			assertFn: func(t *testing.T, doguResource *v3beta1.Dogu) {
 				conditions := doguResource.Status.Conditions
 				assert.Len(t, conditions, 1)
@@ -320,7 +320,7 @@ func TestWaitForOCIRepositoryReadyStep_updateChartUnavailableStatus(t *testing.T
 					},
 				},
 			},
-			want: doguv3.Abort(v3beta1.ReasonUnauthorized, "failed to pull chart: unauthorized to access repository"),
+			want: doguv3.Abort(v3beta1.ReasonInstalling, "failed to pull chart: unauthorized to access repository"),
 			assertFn: func(t *testing.T, doguResource *v3beta1.Dogu) {
 				conditions := doguResource.Status.Conditions
 				assert.Len(t, conditions, 1)
@@ -355,7 +355,7 @@ func TestWaitForOCIRepositoryReadyStep_updateChartUnavailableStatus(t *testing.T
 					},
 				},
 			},
-			want: doguv3.Abort(v3beta1.ReasonChartNotFound, "manifest not found in registry"),
+			want: doguv3.Abort(v3beta1.ReasonInstalling, "manifest not found in registry"),
 			assertFn: func(t *testing.T, doguResource *v3beta1.Dogu) {
 				conditions := doguResource.Status.Conditions
 				assert.Len(t, conditions, 1)
@@ -390,7 +390,7 @@ func TestWaitForOCIRepositoryReadyStep_updateChartUnavailableStatus(t *testing.T
 					},
 				},
 			},
-			want: doguv3.Abort(v3beta1.ReasonDownloadFailed, "unexpected registry error"),
+			want: doguv3.Abort(v3beta1.ReasonInstalling, "unexpected registry error"),
 			assertFn: func(t *testing.T, doguResource *v3beta1.Dogu) {
 				conditions := doguResource.Status.Conditions
 				assert.Len(t, conditions, 1)
@@ -425,7 +425,7 @@ func TestWaitForOCIRepositoryReadyStep_updateChartUnavailableStatus(t *testing.T
 					},
 				},
 			},
-			want: doguv3.Abort(v3beta1.ReasonDownloadFailed, "something else failed"),
+			want: doguv3.Abort(v3beta1.ReasonInstalling, "something else failed"),
 			assertFn: func(t *testing.T, doguResource *v3beta1.Dogu) {
 				conditions := doguResource.Status.Conditions
 				assert.Len(t, conditions, 1)
@@ -463,7 +463,7 @@ func TestWaitForOCIRepositoryReadyStep_updateChartUnavailableStatus(t *testing.T
 					},
 				},
 			},
-			want: doguv3.Abort(v3beta1.ReasonDownloadFailed, "chart download timed out"),
+			want: doguv3.Abort(v3beta1.ReasonInstalling, "chart download timed out"),
 		},
 		{
 			name: "should requeue after default duration when persisting failure status conflicts",

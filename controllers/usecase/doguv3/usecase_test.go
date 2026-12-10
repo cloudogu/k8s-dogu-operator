@@ -329,7 +329,7 @@ func TestDoguUseCase_HandleUntilApplied(t *testing.T) {
 		{
 			name: "should set ready condition false and send event when a step aborts",
 			setup: func(t *testing.T) (K8sClient, EventRecorder, *v3beta1.Dogu, []Step) {
-				abortResult := doguv3.Abort(v3beta1.ReasonDownloadFailed, "chart not found")
+				abortResult := doguv3.Abort(v3beta1.ReasonInstalling, "chart not found")
 				doguResource := testDoguResource.DeepCopy()
 				stepMock1 := NewMockStep(t)
 				stepMock2 := NewMockStep(t)
@@ -349,7 +349,7 @@ func TestDoguUseCase_HandleUntilApplied(t *testing.T) {
 				assert.Len(t, conditions, 1)
 				assert.Equal(t, v3beta1.ConditionReady, conditions[0].Type)
 				assert.Equal(t, metav1.ConditionFalse, conditions[0].Status)
-				assert.Equal(t, v3beta1.ReasonDownloadFailed, conditions[0].Reason)
+				assert.Equal(t, v3beta1.ReasonInstalling, conditions[0].Reason)
 				assert.Equal(t, "chart not found", conditions[0].Message)
 			},
 		},
@@ -406,7 +406,7 @@ func TestDoguUseCase_HandleUntilApplied(t *testing.T) {
 		{
 			name: "should requeue without error when persisting the not-ready status conflicts",
 			setup: func(t *testing.T) (K8sClient, EventRecorder, *v3beta1.Dogu, []Step) {
-				abortResult := doguv3.Abort(v3beta1.ReasonDownloadFailed, "chart not found")
+				abortResult := doguv3.Abort(v3beta1.ReasonInstalling, "chart not found")
 				doguResource := testDoguResource.DeepCopy()
 				stepMock1 := NewMockStep(t)
 				stepMock2 := NewMockStep(t)
