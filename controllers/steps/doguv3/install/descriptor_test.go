@@ -88,7 +88,7 @@ func TestDescriptorStep_Run(t *testing.T) {
 		source := newMockDescriptorSource(t)
 		source.EXPECT().Descriptor(testCtx, doguResource).Return(nil, assert.AnError)
 		recorder := NewMockEventRecorder(t)
-		recorder.EXPECT().Event(doguResource, corev1.EventTypeWarning, ReasonDescriptorFailed,
+		recorder.EXPECT().Event(doguResource, corev1.EventTypeWarning, eventDescriptorFailed,
 			"failed to derive descriptor: "+assert.AnError.Error()).Return()
 
 		result := NewDescriptorStep(source, NewMockK8sClient(t), recorder).Run(testCtx, doguResource)
@@ -106,7 +106,7 @@ func TestDescriptorStep_Run(t *testing.T) {
 		k8sClient := NewMockK8sClient(t)
 		k8sClient.EXPECT().Status().Return(statusWriter)
 		recorder := NewMockEventRecorder(t)
-		recorder.EXPECT().Event(doguResource, corev1.EventTypeWarning, ReasonDescriptorFailed,
+		recorder.EXPECT().Event(doguResource, corev1.EventTypeWarning, eventDescriptorFailed,
 			"failed to update descriptor status: "+assert.AnError.Error()).Return()
 
 		result := NewDescriptorStep(source, k8sClient, recorder).Run(testCtx, doguResource)

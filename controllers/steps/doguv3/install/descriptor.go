@@ -15,8 +15,8 @@ import (
 
 const descriptorFieldOwner = "k8s-dogu-operator-descriptor-step"
 
-// ReasonDescriptorFailed is the reason of the warning event if status.descriptor cannot be updated.
-const ReasonDescriptorFailed = "DescriptorFailed"
+// eventDescriptorFailed is the warning event recorded if the descriptor cannot be derived or written to status.descriptor.
+const eventDescriptorFailed = "DescriptorFailed"
 
 // DescriptorStep reports the descriptor of the installed dogu version in status.descriptor.
 // A failure only keeps the previous descriptor and does not block the reconciliation, as the descriptor is purely informational.
@@ -41,7 +41,7 @@ func (ds *DescriptorStep) Run(ctx context.Context, doguResource *v3beta1.Dogu) s
 
 	if err := ds.updateDescriptor(ctx, doguResource); err != nil {
 		logging.Error(ctx, err, "failed to update descriptor of dogu", "dogu", doguResource.Name)
-		ds.eventRecorder.Event(doguResource, corev1.EventTypeWarning, ReasonDescriptorFailed, err.Error())
+		ds.eventRecorder.Event(doguResource, corev1.EventTypeWarning, eventDescriptorFailed, err.Error())
 	}
 
 	return stepsv3.Continue()
