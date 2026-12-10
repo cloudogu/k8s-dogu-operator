@@ -13,14 +13,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-const (
-	// ReasonValid is the reason for ConditionValid when the dogu's values satisfy the chart schema
-	// (if checked) and the chart renders successfully.
-	ReasonValid = "Valid"
-	// ReasonRenderFailed is the reason for ConditionValid when the chart cannot be rendered with the assembled values.
-	ReasonRenderFailed = "RenderFailed"
-)
-
 // ValidateChartStep validates a dogu's chart before any HelmRelease is written. It assembles the
 // merged values, optionally validates them against the chart's values.schema.json (honoring
 // Spec.SkipSchemaValidation) and renders the chart server-side without creating or modifying any
@@ -69,7 +61,7 @@ func (vcs *ValidateChartStep) Run(ctx context.Context, doguResource *v3beta1.Dog
 	rendered, rErr := vcs.chartService.Render(ctx, doguResource, resolvedValues)
 	if rErr != nil {
 		msg := fmt.Sprintf("chart could not be rendered: %v", rErr)
-		return vcs.abort(ctx, doguResource, schemaSkippedChanged, ReasonRenderFailed, msg)
+		return vcs.abort(ctx, doguResource, schemaSkippedChanged, v3beta1.ReasonRenderFailed, msg)
 	}
 
 	logging.Debug(ctx, "Successfully rendered dogu helm chart", "dogu", doguResource.Spec.Name)
@@ -131,13 +123,13 @@ func (vcs *ValidateChartStep) abort(ctx context.Context, doguResource *v3beta1.D
 		}
 	}
 
-	return stepsv3.Abort(reason, message)
+	return stepsv3.Abort(v3beta1.ReasonInstalling, message)
 }
 
 // succeed sets ConditionValid to true, persists changed conditions and continues the reconciliation.
 func (vcs *ValidateChartStep) succeed(ctx context.Context, doguResource *v3beta1.Dogu, skippedChanged bool) stepsv3.StepResult {
 	const message = "chart values satisfy the schema, the chart renders successfully and no volume shrinks or changes its storage class"
-	validChanged := vcs.setValidCondition(doguResource, metav1.ConditionTrue, ReasonValid, message)
+	validChanged := vcs.setValidCondition(doguResource, metav1.ConditionTrue, v3beta1.ReasonValid, message)
 	if skippedChanged || validChanged {
 		if err := vcs.persistConditions(ctx, doguResource); err != nil {
 			return stepsv3.RequeueWithError(err, v3beta1.ReasonInstalling)

@@ -58,6 +58,10 @@ github.com/cloudogu/k8s-dogu-lib/v3 v3.2.3-0.20261208143106-0bb5ad496300 h1:mWyb
 github.com/cloudogu/k8s-dogu-lib/v3 v3.2.3-0.20261208143106-0bb5ad496300/go.mod h1:up4m1SOcOGDxD3EIu21fl3PEcjPfOHkHvaCKK48h0Ro=
 github.com/cloudogu/k8s-dogu-lib/v3 v3.2.3-0.20261209125618-c71e9b5e0227 h1:uwaIk02NHh4m4HY8L2ZTU5rEDXH598a9cdWr80ufqrA=
 github.com/cloudogu/k8s-dogu-lib/v3 v3.2.3-0.20261209125618-c71e9b5e0227/go.mod h1:up4m1SOcOGDxD3EIu21fl3PEcjPfOHkHvaCKK48h0Ro=
+github.com/cloudogu/k8s-dogu-lib/v3 v3.2.3-0.20261210082510-80ae350571aa h1:iAryxdvwYI4Saba7H6vJgRTqK0vh1nw9qlatoRisapg=
+github.com/cloudogu/k8s-dogu-lib/v3 v3.2.3-0.20261210082510-80ae350571aa/go.mod h1:up4m1SOcOGDxD3EIu21fl3PEcjPfOHkHvaCKK48h0Ro=
+github.com/cloudogu/k8s-dogu-lib/v3 v3.2.3-0.20261210082816-bfa1d620cf51 h1:29MOUIztWdRHVJgJbVc6CO/bnJo662iG7U4aNs3oo00=
+github.com/cloudogu/k8s-dogu-lib/v3 v3.2.3-0.20261210082816-bfa1d620cf51/go.mod h1:up4m1SOcOGDxD3EIu21fl3PEcjPfOHkHvaCKK48h0Ro=
 github.com/cloudogu/k8s-dogu-lib/v3 v3.6.0 h1:/FldrwBnpdKyzXqhL+3n31xGJmUevOdFgTU+i+5KL54=
 github.com/cloudogu/k8s-dogu-lib/v3 v3.6.0/go.mod h1:up4m1SOcOGDxD3EIu21fl3PEcjPfOHkHvaCKK48h0Ro=
 github.com/cloudogu/k8s-exposition-lib v1.0.0 h1:WKL8oXt3N9CVH3WNuLUbbkmBAUjs1CcEvOoUnlnFtAo=

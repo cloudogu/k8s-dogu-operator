@@ -64,7 +64,7 @@ func TestValidateChartStep_Run(t *testing.T) {
 			},
 			want: doguv3.Continue(),
 			assertFn: func(t *testing.T, doguResource *v3beta1.Dogu) {
-				assertCondition(t, doguResource, v3beta1.ConditionValid, metav1.ConditionTrue, ReasonValid)
+				assertCondition(t, doguResource, v3beta1.ConditionValid, metav1.ConditionTrue, v3beta1.ReasonValid)
 				assertCondition(t, doguResource, v3beta1.ConditionSchemaValidationSkipped, metav1.ConditionFalse, v3beta1.ReasonSchemaValidationEnabled)
 			},
 		},
@@ -79,7 +79,7 @@ func TestValidateChartStep_Run(t *testing.T) {
 				rs.EXPECT().Resolve(mock.Anything, doguResource).Return(resolvedValues, nil)
 				return cs, rs, newValidationFakeClient(doguResource), doguResource
 			},
-			want: doguv3.Abort(v3beta1.ReasonSchemaInvalid, "values do not satisfy the chart schema: "+assert.AnError.Error()),
+			want: doguv3.Abort(v3beta1.ReasonInstalling, "values do not satisfy the chart schema: "+assert.AnError.Error()),
 			assertFn: func(t *testing.T, doguResource *v3beta1.Dogu) {
 				assertCondition(t, doguResource, v3beta1.ConditionValid, metav1.ConditionFalse, v3beta1.ReasonSchemaInvalid)
 				assertCondition(t, doguResource, v3beta1.ConditionSchemaValidationSkipped, metav1.ConditionFalse, v3beta1.ReasonSchemaValidationEnabled)
@@ -101,7 +101,7 @@ func TestValidateChartStep_Run(t *testing.T) {
 			},
 			want: doguv3.Continue(),
 			assertFn: func(t *testing.T, doguResource *v3beta1.Dogu) {
-				assertCondition(t, doguResource, v3beta1.ConditionValid, metav1.ConditionTrue, ReasonValid)
+				assertCondition(t, doguResource, v3beta1.ConditionValid, metav1.ConditionTrue, v3beta1.ReasonValid)
 				assertCondition(t, doguResource, v3beta1.ConditionSchemaValidationSkipped, metav1.ConditionTrue, v3beta1.ReasonSchemaValidationDisabled)
 			},
 		},
@@ -117,9 +117,9 @@ func TestValidateChartStep_Run(t *testing.T) {
 				rs.EXPECT().Resolve(mock.Anything, doguResource).Return(resolvedValues, nil)
 				return cs, rs, newValidationFakeClient(doguResource), doguResource
 			},
-			want: doguv3.Abort(ReasonRenderFailed, "chart could not be rendered: "+assert.AnError.Error()),
+			want: doguv3.Abort(v3beta1.ReasonInstalling, "chart could not be rendered: "+assert.AnError.Error()),
 			assertFn: func(t *testing.T, doguResource *v3beta1.Dogu) {
-				assertCondition(t, doguResource, v3beta1.ConditionValid, metav1.ConditionFalse, ReasonRenderFailed)
+				assertCondition(t, doguResource, v3beta1.ConditionValid, metav1.ConditionFalse, v3beta1.ReasonRenderFailed)
 				assertCondition(t, doguResource, v3beta1.ConditionSchemaValidationSkipped, metav1.ConditionTrue, v3beta1.ReasonSchemaValidationDisabled)
 			},
 		},
@@ -134,9 +134,9 @@ func TestValidateChartStep_Run(t *testing.T) {
 				rs.EXPECT().Resolve(mock.Anything, doguResource).Return(resolvedValues, nil)
 				return cs, rs, newValidationFakeClient(doguResource), doguResource
 			},
-			want: doguv3.Abort(ReasonRenderFailed, "chart could not be rendered: "+assert.AnError.Error()),
+			want: doguv3.Abort(v3beta1.ReasonInstalling, "chart could not be rendered: "+assert.AnError.Error()),
 			assertFn: func(t *testing.T, doguResource *v3beta1.Dogu) {
-				assertCondition(t, doguResource, v3beta1.ConditionValid, metav1.ConditionFalse, ReasonRenderFailed)
+				assertCondition(t, doguResource, v3beta1.ConditionValid, metav1.ConditionFalse, v3beta1.ReasonRenderFailed)
 			},
 		},
 		{
@@ -231,26 +231,26 @@ func TestValidateChartStep_Run_volumeCheck(t *testing.T) {
 			name:      "continue when no volume is shrunk or changes its storage class",
 			want:      doguv3.Continue(),
 			wantValid: metav1.ConditionTrue,
-			reason:    ReasonValid,
+			reason:    v3beta1.ReasonValid,
 		},
 		{
 			name:      "abort when a volume would shrink",
 			checkErr:  shrinkErr,
-			want:      doguv3.Abort(v3beta1.ReasonVolumeShrink, `volumes cannot be changed as requested: cannot shrink PVC "ecosystem/data" from 2Gi to 1Gi`),
+			want:      doguv3.Abort(v3beta1.ReasonInstalling, `volumes cannot be changed as requested: cannot shrink PVC "ecosystem/data" from 2Gi to 1Gi`),
 			wantValid: metav1.ConditionFalse,
 			reason:    v3beta1.ReasonVolumeShrink,
 		},
 		{
 			name:      "abort when a volume would change its storage class",
 			checkErr:  storageClassErr,
-			want:      doguv3.Abort(v3beta1.ReasonStorageClassImmutable, `volumes cannot be changed as requested: cannot change storage class of PVC "ecosystem/data" from "standard" to "fast"`),
+			want:      doguv3.Abort(v3beta1.ReasonInstalling, `volumes cannot be changed as requested: cannot change storage class of PVC "ecosystem/data" from "standard" to "fast"`),
 			wantValid: metav1.ConditionFalse,
 			reason:    v3beta1.ReasonStorageClassImmutable,
 		},
 		{
 			name:      "abort with shrink when additionally another volume is not ready",
 			checkErr:  errors.Join(assert.AnError, shrinkErr),
-			want:      doguv3.Abort(v3beta1.ReasonVolumeShrink, "volumes cannot be changed as requested: "+errors.Join(assert.AnError, shrinkErr).Error()),
+			want:      doguv3.Abort(v3beta1.ReasonInstalling, "volumes cannot be changed as requested: "+errors.Join(assert.AnError, shrinkErr).Error()),
 			wantValid: metav1.ConditionFalse,
 			reason:    v3beta1.ReasonVolumeShrink,
 		},
@@ -308,7 +308,7 @@ func TestValidateChartStep_Run_skipsStatusUpdateWhenConditionsAreUnchanged(t *te
 		{
 			name:          "valid chart with persisted conditions",
 			validStatus:   metav1.ConditionTrue,
-			validReason:   ReasonValid,
+			validReason:   v3beta1.ReasonValid,
 			validMessage:  "chart values satisfy the schema, the chart renders successfully and no volume shrinks or changes its storage class",
 			want:          doguv3.Continue(),
 			existingValid: true,
@@ -319,7 +319,7 @@ func TestValidateChartStep_Run_skipsStatusUpdateWhenConditionsAreUnchanged(t *te
 			validStatus:   metav1.ConditionFalse,
 			validReason:   v3beta1.ReasonSchemaInvalid,
 			validMessage:  "values do not satisfy the chart schema: " + assert.AnError.Error(),
-			want:          doguv3.Abort(v3beta1.ReasonSchemaInvalid, "values do not satisfy the chart schema: "+assert.AnError.Error()),
+			want:          doguv3.Abort(v3beta1.ReasonInstalling, "values do not satisfy the chart schema: "+assert.AnError.Error()),
 			existingValid: true,
 		},
 		{
