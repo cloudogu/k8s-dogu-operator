@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
-	v3beta1ac "github.com/cloudogu/k8s-dogu-lib/v3/applyconfiguration/api/v3beta1"
 	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/config"
 	stepsv3 "github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3"
 	fluxstate "github.com/cloudogu/k8s-dogu-operator/v3/internal/flux"
@@ -159,15 +158,12 @@ func (hrs *HelmReleaseStatusStep) updateStatus(ctx context.Context, resource *v3
 	installedVersion := stripBuildMetadata(storedRelease.Chart.Metadata.Version)
 	appVersion := storedRelease.Chart.AppVersion()
 
-	statusApplyCondition := v3beta1ac.DoguStatus().
-		WithInstalledVersion(installedVersion).
-		WithAppVersion(appVersion).
-		WithStatus(v3beta1.DoguStatusV3)
-
-	applyCondition := v3beta1ac.Dogu(resource.Name, resource.Namespace).WithStatus(statusApplyCondition)
-	err = hrs.k8sClient.Status().Apply(ctx, applyCondition, client.FieldOwner("k8s-dogu-operator-helmrelease-status-step"), client.ForceOwnership)
+	resource.Status.InstalledVersion = installedVersion
+	resource.Status.AppVersion = appVersion
+	resource.Status.Status = v3beta1.DoguStatusV3
+	err = hrs.k8sClient.Status().Update(ctx, resource)
 	if err != nil {
-		return fmt.Errorf("failed to apply status update: %w", err)
+		return fmt.Errorf("failed to update status: %w", err)
 	}
 	return nil
 }
