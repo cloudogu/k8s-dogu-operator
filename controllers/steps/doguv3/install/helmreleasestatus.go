@@ -136,7 +136,7 @@ func (hrs *HelmReleaseStatusStep) stepResultForRelease(ctx context.Context, stat
 		if err != nil {
 			return stepsv3.RequeueAfter(defaultRequeueAfter, v3beta1.ReasonUpgradeFailed, err.Error())
 		}
-		return stepResultForDeployed(ctx, doguResource)
+		return stepResultForDeployed(ctx, doguResource, reason)
 	default:
 		return stepsv3.RequeueWithError(fmt.Errorf("unknown release phase %q", state.Phase), reason)
 	}
@@ -178,14 +178,14 @@ func stripBuildMetadata(version string) string {
 }
 
 // stepResultForDeployed derives the Ready condition of a deployed dogu from its Healthy condition.
-func stepResultForDeployed(ctx context.Context, doguResource *v3beta1.Dogu) stepsv3.StepResult {
+func stepResultForDeployed(ctx context.Context, doguResource *v3beta1.Dogu, reason string) stepsv3.StepResult {
 	healthy := metautil.FindStatusCondition(doguResource.Status.Conditions, v3beta1.ConditionHealthy)
 	if healthy == nil {
-		return stepsv3.RequeueAfter(longWaitRequeueAfter, v3beta1.ReasonWorkloadsNotReady, "Waiting for the health check of the dogu")
+		return stepsv3.RequeueAfter(longWaitRequeueAfter, reason, "Waiting for the health check of the dogu")
 	}
 
 	if healthy.Status != metav1.ConditionTrue || healthy.ObservedGeneration < doguResource.Generation {
-		return stepsv3.RequeueAfter(longWaitRequeueAfter, v3beta1.ReasonWorkloadsNotReady, healthy.Message)
+		return stepsv3.RequeueAfter(longWaitRequeueAfter, reason, healthy.Message)
 	}
 	logging.Info(ctx, "Dogu's Helm release is deployed and healthy", "dogu", doguResource.Name)
 	return stepsv3.Continue()

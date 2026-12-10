@@ -515,22 +515,22 @@ func TestHelmReleaseStatusStep_stepResultForRelease(t *testing.T) {
 		{
 			name:       "deployed but not healthy",
 			conditions: []metav1.Condition{healthyCondition(metav1.ConditionFalse, "deployment ldap is not ready")},
-			want:       stepsv3.RequeueAfter(longWaitRequeueAfter, v3beta1.ReasonWorkloadsNotReady, "deployment ldap is not ready"),
+			want:       stepsv3.RequeueAfter(longWaitRequeueAfter, v3beta1.ReasonInstalling, "deployment ldap is not ready"),
 		},
 		{
 			name:         "upgrade deployed but not healthy",
 			everDeployed: true,
 			conditions:   []metav1.Condition{healthyCondition(metav1.ConditionFalse, "deployment ldap is not ready")},
-			want:         stepsv3.RequeueAfter(longWaitRequeueAfter, v3beta1.ReasonWorkloadsNotReady, "deployment ldap is not ready"),
+			want:         stepsv3.RequeueAfter(longWaitRequeueAfter, v3beta1.ReasonUpgrading, "deployment ldap is not ready"),
 		},
 		{
 			name:       "deployed but health unknown",
 			conditions: []metav1.Condition{healthyCondition(metav1.ConditionUnknown, "operator shut down")},
-			want:       stepsv3.RequeueAfter(longWaitRequeueAfter, v3beta1.ReasonWorkloadsNotReady, "operator shut down"),
+			want:       stepsv3.RequeueAfter(longWaitRequeueAfter, v3beta1.ReasonInstalling, "operator shut down"),
 		},
 		{
 			name: "deployed but Healthy condition missing",
-			want: stepsv3.RequeueAfter(longWaitRequeueAfter, v3beta1.ReasonWorkloadsNotReady, "Waiting for the health check of the dogu"),
+			want: stepsv3.RequeueAfter(longWaitRequeueAfter, v3beta1.ReasonInstalling, "Waiting for the health check of the dogu"),
 		},
 		{
 			name:       "deployed and stopped is ready",
