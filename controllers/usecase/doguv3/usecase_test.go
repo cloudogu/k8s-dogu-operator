@@ -336,7 +336,7 @@ func TestDoguUseCase_HandleUntilApplied(t *testing.T) {
 				stepMock1.EXPECT().Run(mock.Anything, doguResource).Return(abortResult)
 
 				eventRecorderMock := NewMockEventRecorder(t)
-				eventRecorderMock.EXPECT().Event(doguResource, v1.EventTypeWarning, v3beta1.ReasonDownloadFailed, "chart not found")
+				eventRecorderMock.EXPECT().Event(doguResource, v1.EventTypeWarning, v3beta1.ReasonInstalling, "chart not found")
 
 				clientMock := fake.NewClientBuilder().WithScheme(testScheme).WithObjects(doguResource).WithStatusSubresource(&v3beta1.Dogu{}).Build()
 
