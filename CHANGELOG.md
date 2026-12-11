@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- [#428] Migrate the status of dogu CRs on migration from dogu API version v2 to v3
+- [#428] Improve migration between v2 and v3beta1 view of dogu CRs
+
+### Fixed
+- [#428] Fixed some Ready reasons, which were not always as intended
+
 ## [v3.40.1] - 2026-12-09
 ### Fixed
 - [#429] Accept unbound PVCs at the desired size, e.g. restored PVCs that wait for their workload, instead of blocking the dogu installation
