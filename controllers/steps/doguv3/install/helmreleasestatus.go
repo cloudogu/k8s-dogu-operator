@@ -3,6 +3,7 @@ package install
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
@@ -26,7 +27,7 @@ type HelmReleaseStatusStep struct {
 	k8sClient             K8sClient
 	eventRecorder         EventRecorder
 	resolver              valuesResolver
-	releaseReader         *fluxstate.HelmReleaseReader
+	releaseReader         releaseReader
 	helmReconcileInterval metav1.Duration
 	retryInterval         metav1.Duration
 }
@@ -35,7 +36,7 @@ func NewHelmReleaseStatusStep(
 	k8sClient K8sClient,
 	resolver valuesResolver,
 	operatorConfig *config.OperatorConfig,
-	releaseReader *fluxstate.HelmReleaseReader,
+	releaseReader releaseReader,
 	recorder EventRecorder,
 ) *HelmReleaseStatusStep {
 	return &HelmReleaseStatusStep{
@@ -55,7 +56,7 @@ func (hrs *HelmReleaseStatusStep) Run(ctx context.Context, doguResource *v3beta1
 	// cache lag
 	if errors.IsNotFound(err) {
 		if doguResource.Spec.PauseReconciliation || doguResource.Spec.Stopped {
-			return hrs.checkPendingChanges(ctx, doguResource, nil)
+			return hrs.checkPendingChanges(ctx, doguResource, release)
 		}
 		return stepsv3.RequeueAfter(defaultRequeueAfter, v3beta1.ReasonInstalling, err.Error())
 	}
@@ -90,7 +91,7 @@ func (hrs *HelmReleaseStatusStep) Run(ctx context.Context, doguResource *v3beta1
 
 	state := fluxstate.EvaluateRelease(release, desired)
 
-	return hrs.stepResultForRelease(ctx, state, doguResource)
+	return hrs.stepResultForRelease(ctx, state, doguResource, release)
 }
 
 // clearStopped resets the stopped flag of a dogu whose HelmRelease has been resumed, so its workloads start again.
@@ -112,7 +113,7 @@ func (hrs *HelmReleaseStatusStep) clearStopped(ctx context.Context, doguResource
 	return nil
 }
 
-func (hrs *HelmReleaseStatusStep) stepResultForRelease(ctx context.Context, state fluxstate.ReleaseState, doguResource *v3beta1.Dogu) stepsv3.StepResult {
+func (hrs *HelmReleaseStatusStep) stepResultForRelease(ctx context.Context, state fluxstate.ReleaseState, doguResource *v3beta1.Dogu, release *flux.HelmRelease) stepsv3.StepResult {
 	reason := v3beta1.ReasonInstalling
 	if state.EverDeployed {
 		reason = v3beta1.ReasonUpgrading
@@ -120,7 +121,7 @@ func (hrs *HelmReleaseStatusStep) stepResultForRelease(ctx context.Context, stat
 
 	switch state.Phase {
 	case fluxstate.PhaseChartUnavailable:
-		return stepsv3.Abort(v3beta1.ReasonDownloadFailed, state.Message)
+		return stepsv3.Abort(FailedReason(doguResource), state.Message)
 	case fluxstate.PhaseInstalling:
 		return stepsv3.RequeueAfter(defaultRequeueAfter, v3beta1.ReasonInstalling, state.Message)
 	case fluxstate.PhaseUpgrading:
@@ -130,21 +131,62 @@ func (hrs *HelmReleaseStatusStep) stepResultForRelease(ctx context.Context, stat
 	case fluxstate.PhaseUpgradeFailed:
 		return stepsv3.Abort(v3beta1.ReasonUpgradeFailed, state.Message)
 	case fluxstate.PhaseDeployed:
-		return stepResultForDeployed(ctx, doguResource)
+		err := hrs.updateStatus(ctx, doguResource, release)
+		if err != nil {
+			return stepsv3.RequeueAfter(defaultRequeueAfter, reason, err.Error())
+		}
+		return stepResultForDeployed(ctx, doguResource, reason)
 	default:
 		return stepsv3.RequeueWithError(fmt.Errorf("unknown release phase %q", state.Phase), reason)
 	}
 }
 
+func (hrs *HelmReleaseStatusStep) updateStatus(ctx context.Context, resource *v3beta1.Dogu, release *flux.HelmRelease) error {
+	storedRelease, err := hrs.releaseReader.StoredRelease(release)
+	if err != nil {
+		return err
+	}
+	if storedRelease == nil {
+		return fmt.Errorf("release %s not found", release.Name)
+	}
+	if storedRelease.Chart == nil {
+		return fmt.Errorf("release %s contains no chart", release.Name)
+	}
+	if storedRelease.Chart.Metadata == nil {
+		return fmt.Errorf("chart of release %s contains no metadata", release.Name)
+	}
+	installedVersion := stripBuildMetadata(storedRelease.Chart.Metadata.Version)
+	appVersion := storedRelease.Chart.AppVersion()
+
+	if resource.Status.InstalledVersion != installedVersion ||
+		resource.Status.AppVersion != appVersion ||
+		resource.Status.Status != v3beta1.DoguStatusV3 {
+
+		resource.Status.InstalledVersion = installedVersion
+		resource.Status.AppVersion = appVersion
+		resource.Status.Status = v3beta1.DoguStatusV3
+		err = hrs.k8sClient.Status().Update(ctx, resource)
+		if err != nil {
+			return fmt.Errorf("failed to update status: %w", err)
+		}
+	}
+	return nil
+}
+
+func stripBuildMetadata(version string) string {
+	plainVersion, _, _ := strings.Cut(version, "+")
+	return plainVersion
+}
+
 // stepResultForDeployed derives the Ready condition of a deployed dogu from its Healthy condition.
-func stepResultForDeployed(ctx context.Context, doguResource *v3beta1.Dogu) stepsv3.StepResult {
+func stepResultForDeployed(ctx context.Context, doguResource *v3beta1.Dogu, reason string) stepsv3.StepResult {
 	healthy := metautil.FindStatusCondition(doguResource.Status.Conditions, v3beta1.ConditionHealthy)
 	if healthy == nil {
-		return stepsv3.RequeueAfter(longWaitRequeueAfter, v3beta1.ReasonWorkloadsNotReady, "Waiting for the health check of the dogu")
+		return stepsv3.RequeueAfter(longWaitRequeueAfter, reason, "Waiting for the health check of the dogu")
 	}
 
 	if healthy.Status != metav1.ConditionTrue || healthy.ObservedGeneration < doguResource.Generation {
-		return stepsv3.RequeueAfter(longWaitRequeueAfter, v3beta1.ReasonWorkloadsNotReady, healthy.Message)
+		return stepsv3.RequeueAfter(longWaitRequeueAfter, reason, healthy.Message)
 	}
 	logging.Info(ctx, "Dogu's Helm release is deployed and healthy", "dogu", doguResource.Name)
 	return stepsv3.Continue()

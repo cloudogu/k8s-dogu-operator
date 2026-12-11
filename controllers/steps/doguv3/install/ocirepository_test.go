@@ -133,7 +133,7 @@ func TestEnsureOCIRepositoryStep_Run(t *testing.T) {
 			want: func() doguv3.StepResult {
 				registryErr := doguregistry.NewGenericError(assert.AnError)
 				wrappedErr := fmt.Errorf("failed to get dogu descriptor for identifier %v: %w", testIdentifier, registryErr)
-				return doguv3.Abort(v3beta1.ReasonDownloadFailed, wrappedErr.Error())
+				return doguv3.Abort(v3beta1.ReasonInstallFailed, wrappedErr.Error())
 			}(),
 		},
 		{

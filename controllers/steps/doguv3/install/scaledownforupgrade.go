@@ -18,8 +18,6 @@ import (
 const (
 	// ReasonScalingDownForUpgrade is the reason of the event recorded when workloads are scaled down before an upgrade.
 	ReasonScalingDownForUpgrade = "ScalingDownForUpgrade"
-	// ReasonInvalidUpgradeDescriptor is the reason when the upgrade descriptor cannot be parsed, is ambiguous or has an invalid selector.
-	ReasonInvalidUpgradeDescriptor = "InvalidUpgradeDescriptor"
 )
 
 const (
@@ -64,7 +62,7 @@ func (s *ScaleDownForUpgradeStep) Run(ctx context.Context, doguResource *doguv3.
 
 	selectors, err := s.selectors.ScaleSelectors(ctx, doguResource)
 	if errors.Is(err, doguupgrade.ErrInvalidDescriptor) {
-		return stepsv3.Abort(ReasonInvalidUpgradeDescriptor, err.Error())
+		return stepsv3.Abort(doguv3.ReasonUpgradeFailed, err.Error())
 	}
 
 	if err != nil {

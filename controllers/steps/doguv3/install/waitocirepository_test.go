@@ -181,7 +181,7 @@ func TestWaitForOCIRepositoryReadyStep_Run(t *testing.T) {
 					}).Build()
 				return c, nil, doguResource
 			},
-			want: doguv3.RequeueWithError(fmt.Errorf("%s: %w", "failed to update oci success condition", assert.AnError), v3beta1.DoguStatusInstalling),
+			want: doguv3.RequeueWithError(fmt.Errorf("%s: %w", "failed to update oci success condition", assert.AnError), v3beta1.ReasonInstalling),
 		},
 		{
 			name: "should continue if pauseReconciliation is set",
@@ -250,7 +250,7 @@ func TestWaitForOCIRepositoryReadyStep_updateChartUnavailableStatus(t *testing.T
 					},
 				},
 			},
-			want: doguv3.Abort(v3beta1.ReasonDownloadFailed, "other error"),
+			want: doguv3.Abort(v3beta1.ReasonInstallFailed, "other error"),
 			assertFn: func(t *testing.T, doguResource *v3beta1.Dogu) {
 				conditions := doguResource.Status.Conditions
 				assert.Len(t, conditions, 1)
@@ -285,7 +285,7 @@ func TestWaitForOCIRepositoryReadyStep_updateChartUnavailableStatus(t *testing.T
 					},
 				},
 			},
-			want: doguv3.Abort(v3beta1.ReasonDownloadFailed, "invalid credentials"),
+			want: doguv3.Abort(v3beta1.ReasonInstallFailed, "invalid credentials"),
 			assertFn: func(t *testing.T, doguResource *v3beta1.Dogu) {
 				conditions := doguResource.Status.Conditions
 				assert.Len(t, conditions, 1)
@@ -320,7 +320,7 @@ func TestWaitForOCIRepositoryReadyStep_updateChartUnavailableStatus(t *testing.T
 					},
 				},
 			},
-			want: doguv3.Abort(v3beta1.ReasonUnauthorized, "failed to pull chart: unauthorized to access repository"),
+			want: doguv3.Abort(v3beta1.ReasonInstallFailed, "failed to pull chart: unauthorized to access repository"),
 			assertFn: func(t *testing.T, doguResource *v3beta1.Dogu) {
 				conditions := doguResource.Status.Conditions
 				assert.Len(t, conditions, 1)
@@ -355,7 +355,7 @@ func TestWaitForOCIRepositoryReadyStep_updateChartUnavailableStatus(t *testing.T
 					},
 				},
 			},
-			want: doguv3.Abort(v3beta1.ReasonChartNotFound, "manifest not found in registry"),
+			want: doguv3.Abort(v3beta1.ReasonInstallFailed, "manifest not found in registry"),
 			assertFn: func(t *testing.T, doguResource *v3beta1.Dogu) {
 				conditions := doguResource.Status.Conditions
 				assert.Len(t, conditions, 1)
@@ -390,7 +390,7 @@ func TestWaitForOCIRepositoryReadyStep_updateChartUnavailableStatus(t *testing.T
 					},
 				},
 			},
-			want: doguv3.Abort(v3beta1.ReasonDownloadFailed, "unexpected registry error"),
+			want: doguv3.Abort(v3beta1.ReasonInstallFailed, "unexpected registry error"),
 			assertFn: func(t *testing.T, doguResource *v3beta1.Dogu) {
 				conditions := doguResource.Status.Conditions
 				assert.Len(t, conditions, 1)
@@ -425,7 +425,7 @@ func TestWaitForOCIRepositoryReadyStep_updateChartUnavailableStatus(t *testing.T
 					},
 				},
 			},
-			want: doguv3.Abort(v3beta1.ReasonDownloadFailed, "something else failed"),
+			want: doguv3.Abort(v3beta1.ReasonInstallFailed, "something else failed"),
 			assertFn: func(t *testing.T, doguResource *v3beta1.Dogu) {
 				conditions := doguResource.Status.Conditions
 				assert.Len(t, conditions, 1)
@@ -463,7 +463,7 @@ func TestWaitForOCIRepositoryReadyStep_updateChartUnavailableStatus(t *testing.T
 					},
 				},
 			},
-			want: doguv3.Abort(v3beta1.ReasonDownloadFailed, "chart download timed out"),
+			want: doguv3.Abort(v3beta1.ReasonInstallFailed, "chart download timed out"),
 		},
 		{
 			name: "should requeue after default duration when persisting failure status conflicts",
@@ -529,7 +529,7 @@ func TestWaitForOCIRepositoryReadyStep_updateChartUnavailableStatus(t *testing.T
 					},
 				},
 			},
-			want: doguv3.RequeueWithError(fmt.Errorf("%s: %w", "failed to update oci failure condition", assert.AnError), v3beta1.DoguStatusInstalling),
+			want: doguv3.RequeueWithError(fmt.Errorf("%s: %w", "failed to update oci failure condition", assert.AnError), v3beta1.ReasonInstalling),
 		},
 	}
 	for _, tt := range tests {

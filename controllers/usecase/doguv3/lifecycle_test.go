@@ -22,6 +22,7 @@ import (
 	source "github.com/fluxcd/source-controller/api/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"helm.sh/helm/v3/pkg/chart"
 	helmrelease "helm.sh/helm/v3/pkg/release"
 	"helm.sh/helm/v3/pkg/storage"
 	"helm.sh/helm/v3/pkg/storage/driver"
@@ -435,7 +436,7 @@ func TestV3RefusedUpgradeLeavesChartSourceAndReleaseUntouched(t *testing.T) {
 	require.NotNil(t, upgradeValid)
 	assert.Equal(t, metav1.ConditionFalse, upgradeValid.Status)
 	assert.Equal(t, v3beta1.ReasonNoUpgradePath, upgradeValid.Reason)
-	assert.Equal(t, v3beta1.ReasonNoUpgradePath, meta.FindStatusCondition(f.dogu.Status.Conditions, v3beta1.ConditionReady).Reason)
+	assert.Equal(t, v3beta1.ReasonUpgradeFailed, meta.FindStatusCondition(f.dogu.Status.Conditions, v3beta1.ConditionReady).Reason)
 	assert.Nil(t, meta.FindStatusCondition(f.dogu.Status.Conditions, v3beta1.ConditionSuspended))
 	require.NoError(t, f.k8s.Get(t.Context(), client.ObjectKeyFromObject(f.repository), f.repository))
 	assert.Equal(t, "1.0.0", f.repository.Spec.Reference.Tag)
@@ -483,6 +484,9 @@ func (f *lifecycleFixture) recordUpgradeDeployment(t *testing.T) {
 	require.NoError(t, f.storage.Create(&helmrelease.Release{
 		Name: "scm", Namespace: f.dogu.Namespace, Version: 2, Config: f.release.GetValues(),
 		Info: &helmrelease.Info{Status: helmrelease.StatusDeployed}, Manifest: string(manifest),
+		Chart: &chart.Chart{
+			Metadata: &chart.Metadata{Version: f.dogu.Spec.Version, AppVersion: "1.2.3"},
+		},
 	}))
 	f.release.Status.Conditions = []metav1.Condition{{Type: helm.ReleasedCondition, Status: metav1.ConditionTrue}}
 	require.NoError(t, f.k8s.Status().Update(t.Context(), f.release))

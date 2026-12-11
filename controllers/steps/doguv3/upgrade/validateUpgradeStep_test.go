@@ -146,7 +146,7 @@ func TestValidateUpgradeStep_Run(t *testing.T) {
 
 			got := NewValidateUpgradeStep(validatorReturning(t, dogu, false, result, nil), k8sClient, recorder, false).Run(testCtx, dogu)
 
-			assert.Equal(t, stepsv3.Abort(tt.wantReason, result.Message), got)
+			assert.Equal(t, stepsv3.Abort(v3beta1.ReasonUpgradeFailed, result.Message), got)
 			assertUpgradeValidCondition(t, storedUpgradeValidCondition(t, k8sClient, dogu), metav1.ConditionFalse, tt.wantReason, result.Message)
 		})
 	}
