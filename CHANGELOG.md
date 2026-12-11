@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - [#428] Migrate the status of dogu CRs on migration from dogu API version v2 to v3
 - [#428] Improve migration between v2 and v3beta1 view of dogu CRs
+- [#433] Report the descriptor of the installed version of a v3 dogu as JSON in `status.descriptor`
+
+### Changed
+- [#433] upgrade to Helm v4
 
 ### Fixed
 - [#428] Fixed some Ready reasons, which were not always as intended

@@ -5,14 +5,16 @@ import (
 	"errors"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/flux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	helmChart "helm.sh/helm/v3/pkg/chart"
-	chartLoaderPkg "helm.sh/helm/v3/pkg/chart/loader"
-	"helm.sh/helm/v3/pkg/chartutil"
+	chartcommon "helm.sh/helm/v4/pkg/chart/common"
+	helmChart "helm.sh/helm/v4/pkg/chart/v2"
+	chartLoaderPkg "helm.sh/helm/v4/pkg/chart/v2/loader"
+	chartv2util "helm.sh/helm/v4/pkg/chart/v2/util"
 	metaV1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -51,7 +53,7 @@ func installResolver() stubResolver {
 
 // testChartArchive builds a valid, minimal Helm chart archive (optionally carrying extra Files) and
 // returns its raw .tgz bytes, mirroring what the ChartProvider downloads.
-func testChartArchive(t *testing.T, name string, files ...*helmChart.File) []byte {
+func testChartArchive(t *testing.T, name string, files ...*chartcommon.File) []byte {
 	t.Helper()
 	c := &helmChart.Chart{
 		Metadata: &helmChart.Metadata{APIVersion: helmChart.APIVersionV2, Name: name, Version: "0.1.0"},
@@ -71,7 +73,7 @@ func chartDirArchive(t *testing.T, dir string) []byte {
 func saveChartArchive(t *testing.T, c *helmChart.Chart) []byte {
 	t.Helper()
 	dir := t.TempDir()
-	path, err := chartutil.Save(c, dir)
+	path, err := chartv2util.Save(c, dir)
 	require.NoError(t, err)
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
@@ -80,7 +82,7 @@ func saveChartArchive(t *testing.T, c *helmChart.Chart) []byte {
 
 func Test_Service_chartFor(t *testing.T) {
 	ctx := context.Background()
-	caps := chartutil.DefaultCapabilities
+	caps := chartcommon.DefaultCapabilities
 
 	t.Run("loads and caches on first call", func(t *testing.T) {
 		loader := staticLoader("sha256:aaa", testChartArchive(t, "cas"))
@@ -203,7 +205,7 @@ func Test_Service_chartFor(t *testing.T) {
 func Test_Service_Evict(t *testing.T) {
 	ctx := context.Background()
 	loader := staticLoader("sha256:aaa", testChartArchive(t, "cas"))
-	s := NewService(loader, nil, chartutil.DefaultCapabilities, installResolver())
+	s := NewService(loader, nil, chartcommon.DefaultCapabilities, installResolver())
 	dogu := testDogu("ecosystem", "cas")
 
 	_, err := s.chartFor(ctx, dogu)
@@ -222,10 +224,10 @@ func Test_Service_RuntimePatchTemplate(t *testing.T) {
 
 	t.Run("returns patch template file when present", func(t *testing.T) {
 		archive := testChartArchive(t, "cas",
-			&helmChart.File{Name: "extra.yaml", Data: []byte("nope")},
-			&helmChart.File{Name: "runtime-patch-tpl.yaml", Data: []byte("patch: data")},
+			&chartcommon.File{Name: "extra.yaml", Data: []byte("nope")},
+			&chartcommon.File{Name: "runtime-patch-tpl.yaml", Data: []byte("patch: data")},
 		)
-		s := NewService(staticLoader("d", archive), nil, chartutil.DefaultCapabilities, installResolver())
+		s := NewService(staticLoader("d", archive), nil, chartcommon.DefaultCapabilities, installResolver())
 
 		data, ok, err := s.RuntimePatchTemplate(ctx, dogu)
 
@@ -236,10 +238,10 @@ func Test_Service_RuntimePatchTemplate(t *testing.T) {
 
 	t.Run("reports absent when no patch template file", func(t *testing.T) {
 		archive := testChartArchive(t, "cas",
-			&helmChart.File{Name: "docs/runtime-patch-tpl.yaml", Data: []byte("not a root-level runtime file")},
-			&helmChart.File{Name: "mirror-patch-tpl.yaml", Data: []byte("patches: {values.yaml: {image: '{{ registryFrom .images.app }}'}}")},
+			&chartcommon.File{Name: "docs/runtime-patch-tpl.yaml", Data: []byte("not a root-level runtime file")},
+			&chartcommon.File{Name: "mirror-patch-tpl.yaml", Data: []byte("patches: {values.yaml: {image: '{{ registryFrom .images.app }}'}}")},
 		)
-		s := NewService(staticLoader("d", archive), nil, chartutil.DefaultCapabilities, installResolver())
+		s := NewService(staticLoader("d", archive), nil, chartcommon.DefaultCapabilities, installResolver())
 
 		data, ok, err := s.RuntimePatchTemplate(ctx, dogu)
 
@@ -254,7 +256,7 @@ func Test_Service_RuntimePatchTemplate(t *testing.T) {
 				return "", errors.New("boom")
 			},
 		}
-		s := NewService(loader, nil, chartutil.DefaultCapabilities, installResolver())
+		s := NewService(loader, nil, chartcommon.DefaultCapabilities, installResolver())
 
 		_, _, err := s.RuntimePatchTemplate(ctx, dogu)
 
@@ -268,10 +270,10 @@ func Test_Service_DoguUpgrades(t *testing.T) {
 
 	t.Run("returns the upgrade file of the chart root when present", func(t *testing.T) {
 		archive := testChartArchive(t, "cas",
-			&helmChart.File{Name: "docs/dogu-upgrade.yaml", Data: []byte("not a root-level upgrade file")},
-			&helmChart.File{Name: "dogu-upgrade.yaml", Data: []byte("upgrades: []")},
+			&chartcommon.File{Name: "docs/dogu-upgrade.yaml", Data: []byte("not a root-level upgrade file")},
+			&chartcommon.File{Name: "dogu-upgrade.yaml", Data: []byte("upgrades: []")},
 		)
-		s := NewService(staticLoader("d", archive), nil, chartutil.DefaultCapabilities, installResolver())
+		s := NewService(staticLoader("d", archive), nil, chartcommon.DefaultCapabilities, installResolver())
 
 		data, ok, err := s.DoguUpgrades(ctx, dogu)
 
@@ -281,7 +283,7 @@ func Test_Service_DoguUpgrades(t *testing.T) {
 	})
 
 	t.Run("reports absent when the chart has no upgrade file", func(t *testing.T) {
-		s := NewService(staticLoader("d", testChartArchive(t, "cas")), nil, chartutil.DefaultCapabilities, installResolver())
+		s := NewService(staticLoader("d", testChartArchive(t, "cas")), nil, chartcommon.DefaultCapabilities, installResolver())
 
 		data, ok, err := s.DoguUpgrades(ctx, dogu)
 
@@ -296,7 +298,7 @@ func Test_Service_DoguUpgrades(t *testing.T) {
 				return "", errors.New("boom")
 			},
 		}
-		s := NewService(loader, nil, chartutil.DefaultCapabilities, installResolver())
+		s := NewService(loader, nil, chartcommon.DefaultCapabilities, installResolver())
 
 		_, _, err := s.DoguUpgrades(ctx, dogu)
 
@@ -310,10 +312,10 @@ func Test_Service_DoguMetaValues(t *testing.T) {
 
 	t.Run("returns dogu meta values file when present", func(t *testing.T) {
 		archive := testChartArchive(t, "cas",
-			&helmChart.File{Name: "extra.yaml", Data: []byte("nope")},
-			&helmChart.File{Name: doguValuesMetaFileName, Data: []byte("meta: data")},
+			&chartcommon.File{Name: "extra.yaml", Data: []byte("nope")},
+			&chartcommon.File{Name: doguValuesMetaFileName, Data: []byte("meta: data")},
 		)
-		s := NewService(staticLoader("d", archive), nil, chartutil.DefaultCapabilities, installResolver())
+		s := NewService(staticLoader("d", archive), nil, chartcommon.DefaultCapabilities, installResolver())
 
 		data, ok, err := s.DoguMetaValues(ctx, dogu)
 
@@ -323,8 +325,8 @@ func Test_Service_DoguMetaValues(t *testing.T) {
 	})
 
 	t.Run("reports absent when no dogu meta values file", func(t *testing.T) {
-		archive := testChartArchive(t, "cas", &helmChart.File{Name: "extra.yaml", Data: []byte("x: 1")})
-		s := NewService(staticLoader("d", archive), nil, chartutil.DefaultCapabilities, installResolver())
+		archive := testChartArchive(t, "cas", &chartcommon.File{Name: "extra.yaml", Data: []byte("x: 1")})
+		s := NewService(staticLoader("d", archive), nil, chartcommon.DefaultCapabilities, installResolver())
 
 		_, ok, err := s.DoguMetaValues(ctx, dogu)
 
@@ -342,13 +344,13 @@ func Test_Service_HasMigrationJob(t *testing.T) {
 		t.Helper()
 		return saveChartArchive(t, &helmChart.Chart{
 			Metadata: &helmChart.Metadata{APIVersion: helmChart.APIVersionV2, Name: "nexus", Version: "0.1.0"},
-			Raw:      []*helmChart.File{{Name: chartutil.ValuesfileName, Data: []byte(values)}},
+			Raw:      []*chartcommon.File{{Name: chartv2util.ValuesfileName, Data: []byte(values)}},
 		})
 	}
 
 	t.Run("reports true when the default values contain the migrationJob key", func(t *testing.T) {
 		archive := chartWithValues(t, "migrationJob:\n  enabled: false\n")
-		s := NewService(staticLoader("d", archive), nil, chartutil.DefaultCapabilities, installResolver())
+		s := NewService(staticLoader("d", archive), nil, chartcommon.DefaultCapabilities, installResolver())
 
 		found, err := s.HasMigrationJob(ctx, dogu)
 
@@ -358,7 +360,7 @@ func Test_Service_HasMigrationJob(t *testing.T) {
 
 	t.Run("reports false when the default values lack the migrationJob key", func(t *testing.T) {
 		archive := chartWithValues(t, "replicas: 1\n")
-		s := NewService(staticLoader("d", archive), nil, chartutil.DefaultCapabilities, installResolver())
+		s := NewService(staticLoader("d", archive), nil, chartcommon.DefaultCapabilities, installResolver())
 
 		found, err := s.HasMigrationJob(ctx, dogu)
 
@@ -372,7 +374,7 @@ func Test_Service_HasMigrationJob(t *testing.T) {
 				return "", assert.AnError
 			},
 		}
-		s := NewService(loader, nil, chartutil.DefaultCapabilities, installResolver())
+		s := NewService(loader, nil, chartcommon.DefaultCapabilities, installResolver())
 
 		_, err := s.HasMigrationJob(ctx, dogu)
 
@@ -387,7 +389,7 @@ func Test_Service_Render(t *testing.T) {
 	// Render delegation and restConfig pass-through. The fixture chart is lookup-free, so a nil
 	// restConfig renders fine; the deep render semantics are owned by Test_chart_render.
 	t.Run("renders the dogu chart through the cached chart", func(t *testing.T) {
-		s := NewService(staticLoader("d", chartDirArchive(t, "testdata/testchart")), nil, chartutil.DefaultCapabilities, installResolver())
+		s := NewService(staticLoader("d", chartDirArchive(t, "testdata/testchart")), nil, chartcommon.DefaultCapabilities, installResolver())
 
 		objs, err := s.Render(ctx, dogu, map[string]any{"image": "nginx:2.0.0"})
 
@@ -401,7 +403,7 @@ func Test_Service_Render(t *testing.T) {
 				return "", errors.New("boom")
 			},
 		}
-		s := NewService(loader, nil, chartutil.DefaultCapabilities, installResolver())
+		s := NewService(loader, nil, chartcommon.DefaultCapabilities, installResolver())
 
 		_, err := s.Render(ctx, dogu, map[string]any{})
 
@@ -410,7 +412,7 @@ func Test_Service_Render(t *testing.T) {
 	})
 
 	t.Run("propagates release-operation resolver error", func(t *testing.T) {
-		s := NewService(staticLoader("d", chartDirArchive(t, "testdata/testchart")), nil, chartutil.DefaultCapabilities,
+		s := NewService(staticLoader("d", chartDirArchive(t, "testdata/testchart")), nil, chartcommon.DefaultCapabilities,
 			stubResolver{err: errors.New("boom")})
 
 		_, err := s.Render(ctx, dogu, map[string]any{"image": "nginx:2.0.0"})
@@ -427,7 +429,7 @@ func Test_Service_ValidateValues(t *testing.T) {
 	// A schema violation proves ValidateValues actually reaches the chart's schema through the
 	// Service; the schema cases themselves are owned by Test_chart_validateValues.
 	t.Run("rejects values that violate the chart schema", func(t *testing.T) {
-		s := NewService(staticLoader("d", chartDirArchive(t, "testdata/testchart")), nil, chartutil.DefaultCapabilities, installResolver())
+		s := NewService(staticLoader("d", chartDirArchive(t, "testdata/testchart")), nil, chartcommon.DefaultCapabilities, installResolver())
 
 		err := s.ValidateValues(ctx, dogu, map[string]any{"replicaCount": "three"})
 
@@ -441,11 +443,111 @@ func Test_Service_ValidateValues(t *testing.T) {
 				return "", errors.New("boom")
 			},
 		}
-		s := NewService(loader, nil, chartutil.DefaultCapabilities, installResolver())
+		s := NewService(loader, nil, chartcommon.DefaultCapabilities, installResolver())
 
 		err := s.ValidateValues(ctx, dogu, map[string]any{})
 
 		require.Error(t, err)
 		assert.ErrorContains(t, err, "failed to get chart artifact digest")
 	})
+}
+
+func Test_Service_Descriptor(t *testing.T) {
+	ctx := context.Background()
+	const chartURL = "oci://registry.cloudogu.com/official/dogu/v3/charts/baseline"
+	publishedAt := time.Date(2026, 5, 6, 9, 57, 4, 0, time.UTC)
+	dogu := testDogu("ecosystem", "baseline")
+	dogu.Spec.Name = "baseline"
+	dogu.Spec.DoguNamespace = "official"
+
+	sourceLoader := func(archive []byte) *MockChartProvider {
+		loader := staticLoader("d", archive)
+		loader.ArtifactSourceFunc = func(context.Context, *v3beta1.Dogu) (ArtifactSource, error) {
+			return ArtifactSource{ChartURL: chartURL, PublishedAt: publishedAt}, nil
+		}
+		return loader
+	}
+
+	t.Run("derives the descriptor from the chart and the artifact source", func(t *testing.T) {
+		s := NewService(sourceLoader(v3ChartArchive(t)), nil, chartcommon.DefaultCapabilities, installResolver())
+
+		actual, err := s.Descriptor(ctx, dogu)
+
+		require.NoError(t, err)
+		assert.Equal(t, "baseline", actual.Name)
+		assert.Equal(t, "0.0.1", actual.Version)
+		assert.Equal(t, "1.6.1-2", actual.AppVersion)
+		assert.Equal(t, "official", actual.DoguNamespace)
+		assert.Equal(t, chartURL, actual.Chart)
+		assert.Equal(t, publishedAt, actual.PublishedAt)
+		assert.Equal(t, []string{"registry.cloudogu.com/official/baseline:1.6.1-2"}, actual.Images)
+	})
+
+	t.Run("keeps the zero publication time when the artifact has none", func(t *testing.T) {
+		loader := sourceLoader(v3ChartArchive(t))
+		loader.ArtifactSourceFunc = func(context.Context, *v3beta1.Dogu) (ArtifactSource, error) {
+			return ArtifactSource{ChartURL: chartURL}, nil
+		}
+		s := NewService(loader, nil, chartcommon.DefaultCapabilities, installResolver())
+
+		actual, err := s.Descriptor(ctx, dogu)
+
+		require.NoError(t, err)
+		assert.True(t, actual.PublishedAt.IsZero())
+	})
+
+	t.Run("propagates archive error", func(t *testing.T) {
+		loader := sourceLoader(nil)
+		loader.GetChartArchiveFunc = func(context.Context, *v3beta1.Dogu) ([]byte, error) {
+			return nil, assert.AnError
+		}
+		s := NewService(loader, nil, chartcommon.DefaultCapabilities, installResolver())
+
+		_, err := s.Descriptor(ctx, dogu)
+
+		require.ErrorIs(t, err, assert.AnError)
+		assert.ErrorContains(t, err, "failed to get chart archive")
+	})
+
+	t.Run("propagates artifact source error", func(t *testing.T) {
+		loader := sourceLoader(v3ChartArchive(t))
+		loader.ArtifactSourceFunc = func(context.Context, *v3beta1.Dogu) (ArtifactSource, error) {
+			return ArtifactSource{}, assert.AnError
+		}
+		s := NewService(loader, nil, chartcommon.DefaultCapabilities, installResolver())
+
+		_, err := s.Descriptor(ctx, dogu)
+
+		require.ErrorIs(t, err, assert.AnError)
+		assert.ErrorContains(t, err, "failed to get chart artifact source")
+	})
+
+	t.Run("propagates error of the lib for a chart that is no v3 dogu", func(t *testing.T) {
+		s := NewService(sourceLoader(testChartArchive(t, "baseline")), nil, chartcommon.DefaultCapabilities, installResolver())
+
+		_, err := s.Descriptor(ctx, dogu)
+
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "failed to derive descriptor of dogu baseline")
+		assert.ErrorContains(t, err, "is no v3 Dogu")
+	})
+}
+
+// v3ChartArchive builds the smallest chart archive that the dogu-lib accepts as a v3 dogu.
+func v3ChartArchive(t *testing.T) []byte {
+	t.Helper()
+	c := &helmChart.Chart{
+		Metadata: &helmChart.Metadata{
+			APIVersion:  helmChart.APIVersionV2,
+			Name:        "baseline",
+			Version:     "0.0.1",
+			AppVersion:  "1.6.1-2",
+			Annotations: map[string]string{"dogu.cloudogu.com/api-version": "v3"},
+		},
+		Files: []*chartcommon.File{{
+			Name: "mirror-patch-tpl.yaml",
+			Data: []byte("apiVersion: v1\nvalues:\n  images:\n    baseline: registry.cloudogu.com/official/baseline:1.6.1-2\n"),
+		}},
+	}
+	return saveChartArchive(t, c)
 }

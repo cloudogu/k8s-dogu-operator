@@ -76,6 +76,7 @@ Events record operations and state changes of the dogu and are mainly used for r
 | Normal  | `UpgradeDetected`              | An upgrade to a new version was detected.                            |
 | Normal  | `UpgradeValidationSkipped`     | The upgrade of a dev chart is not checked against the dogu registry. |
 | Normal  | `ScalingDownForUpgrade`        | Workloads are scaled down before the upgrade.                        |
+| Warning | `DescriptorFailed`             | `status.descriptor` could not be updated; the previous value remains. |
 
 Automatic retries and pauses produce no warning events.
 The current state is always in the conditions.

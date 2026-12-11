@@ -75,6 +75,7 @@ func NewDoguInstallOrChangeUseCase(
 	updatePendingStep *install.UpdatePendingStep,
 	exportModeStep *install.ExportModeStep,
 	volumeStatusStep *install.VolumeStatusStep,
+	descriptorStep *install.DescriptorStep,
 	client K8sClient, recorder EventRecorder) *DoguUseCase {
 	return &DoguUseCase{
 		steps: []Step{
@@ -103,6 +104,9 @@ func NewDoguInstallOrChangeUseCase(
 			helmReleaseStatusStep,
 			updatePendingStep,
 			volumeStatusStep,
+			// The descriptor reflects the chart the OCIRepository serves. Running last covers installation, upgrade and
+			// migration (which requeues into this chain) and does not delay the steps that bring the dogu up.
+			descriptorStep,
 		},
 		k8sClient:     client,
 		eventRecorder: recorder,
