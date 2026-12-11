@@ -158,12 +158,17 @@ func (hrs *HelmReleaseStatusStep) updateStatus(ctx context.Context, resource *v3
 	installedVersion := stripBuildMetadata(storedRelease.Chart.Metadata.Version)
 	appVersion := storedRelease.Chart.AppVersion()
 
-	resource.Status.InstalledVersion = installedVersion
-	resource.Status.AppVersion = appVersion
-	resource.Status.Status = v3beta1.DoguStatusV3
-	err = hrs.k8sClient.Status().Update(ctx, resource)
-	if err != nil {
-		return fmt.Errorf("failed to update status: %w", err)
+	if resource.Status.InstalledVersion != installedVersion ||
+		resource.Status.AppVersion != appVersion ||
+		resource.Status.Status != v3beta1.DoguStatusV3 {
+
+		resource.Status.InstalledVersion = installedVersion
+		resource.Status.AppVersion = appVersion
+		resource.Status.Status = v3beta1.DoguStatusV3
+		err = hrs.k8sClient.Status().Update(ctx, resource)
+		if err != nil {
+			return fmt.Errorf("failed to update status: %w", err)
+		}
 	}
 	return nil
 }

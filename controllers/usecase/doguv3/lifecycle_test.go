@@ -436,7 +436,7 @@ func TestV3RefusedUpgradeLeavesChartSourceAndReleaseUntouched(t *testing.T) {
 	require.NotNil(t, upgradeValid)
 	assert.Equal(t, metav1.ConditionFalse, upgradeValid.Status)
 	assert.Equal(t, v3beta1.ReasonNoUpgradePath, upgradeValid.Reason)
-	assert.Equal(t, v3beta1.ReasonNoUpgradePath, meta.FindStatusCondition(f.dogu.Status.Conditions, v3beta1.ConditionReady).Reason)
+	assert.Equal(t, v3beta1.ReasonUpgradeFailed, meta.FindStatusCondition(f.dogu.Status.Conditions, v3beta1.ConditionReady).Reason)
 	assert.Nil(t, meta.FindStatusCondition(f.dogu.Status.Conditions, v3beta1.ConditionSuspended))
 	require.NoError(t, f.k8s.Get(t.Context(), client.ObjectKeyFromObject(f.repository), f.repository))
 	assert.Equal(t, "1.0.0", f.repository.Spec.Reference.Tag)
