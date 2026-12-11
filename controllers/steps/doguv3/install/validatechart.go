@@ -123,7 +123,7 @@ func (vcs *ValidateChartStep) abort(ctx context.Context, doguResource *v3beta1.D
 		}
 	}
 
-	return stepsv3.Abort(v3beta1.ReasonInstalling, message)
+	return stepsv3.Abort(FailedReason(doguResource), message)
 }
 
 // succeed sets ConditionValid to true, persists changed conditions and continues the reconciliation.
@@ -158,4 +158,11 @@ func (vcs *ValidateChartStep) persistConditions(ctx context.Context, doguResourc
 	}
 
 	return nil
+}
+
+func FailedReason(dogu *v3beta1.Dogu) string {
+	if dogu.Status.InstalledVersion != "" {
+		return v3beta1.ReasonUpgradeFailed
+	}
+	return v3beta1.ReasonInstallFailed
 }

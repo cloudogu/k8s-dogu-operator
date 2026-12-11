@@ -204,7 +204,7 @@ func TestScaleDownForUpgradeStep_Run(t *testing.T) {
 
 		got := mocks.step().Run(t.Context(), dogu)
 
-		assert.Equal(t, stepsv3.Abort(ReasonInvalidUpgradeDescriptor, "invalid upgrade descriptor: broken"), got)
+		assert.Equal(t, stepsv3.Abort(doguv3.ReasonUpgradeFailed, "invalid upgrade descriptor: broken"), got)
 	})
 
 	errorTests := []struct {

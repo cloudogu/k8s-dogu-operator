@@ -121,7 +121,7 @@ func (hrs *HelmReleaseStatusStep) stepResultForRelease(ctx context.Context, stat
 
 	switch state.Phase {
 	case fluxstate.PhaseChartUnavailable:
-		return stepsv3.Abort(reason, state.Message)
+		return stepsv3.Abort(FailedReason(doguResource), state.Message)
 	case fluxstate.PhaseInstalling:
 		return stepsv3.RequeueAfter(defaultRequeueAfter, v3beta1.ReasonInstalling, state.Message)
 	case fluxstate.PhaseUpgrading:
@@ -133,7 +133,7 @@ func (hrs *HelmReleaseStatusStep) stepResultForRelease(ctx context.Context, stat
 	case fluxstate.PhaseDeployed:
 		err := hrs.updateStatus(ctx, doguResource, release)
 		if err != nil {
-			return stepsv3.RequeueAfter(defaultRequeueAfter, v3beta1.ReasonUpgradeFailed, err.Error())
+			return stepsv3.RequeueAfter(defaultRequeueAfter, reason, err.Error())
 		}
 		return stepResultForDeployed(ctx, doguResource, reason)
 	default:

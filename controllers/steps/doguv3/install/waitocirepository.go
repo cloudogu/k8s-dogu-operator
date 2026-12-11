@@ -87,7 +87,7 @@ func (wor *WaitForOCIRepositoryReadyStep) updateChartUnavailableStatus(ctx conte
 	// If the secret is created or the correct Chart URL updated in the dogu cr, the operator will reconcile and heal.
 	// Additionally, if the OCIRepository is updated by the source-controller the operator will reconcile too.
 	if !metautil.SetStatusCondition(&doguResource.Status.Conditions, getFailureChartAvailableCondition(doguResource, reason, msg)) {
-		return stepsv3.Abort(v3beta1.ReasonInstalling, msg)
+		return stepsv3.Abort(FailedReason(doguResource), msg)
 	}
 
 	// Write ChartUnavailable status to resource
@@ -96,7 +96,7 @@ func (wor *WaitForOCIRepositoryReadyStep) updateChartUnavailableStatus(ctx conte
 	}
 
 	// Abort because see above
-	return stepsv3.Abort(v3beta1.ReasonInstalling, msg)
+	return stepsv3.Abort(FailedReason(doguResource), msg)
 }
 
 func (wor *WaitForOCIRepositoryReadyStep) updateDoguResourceStatus(ctx context.Context, doguResource *v3beta1.Dogu, errorMessage string) (stepsv3.StepResult, bool) {
