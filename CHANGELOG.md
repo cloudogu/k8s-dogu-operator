@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - [#428] Migrate the status of dogu CRs on migration from dogu API version v2 to v3
 - [#428] Improve migration between v2 and v3beta1 view of dogu CRs
+- [#433] Report the descriptor of the installed version of a v3 dogu as JSON in `status.descriptor`
+
+### Changed
+- [#433] upgrade to Helm v4
 
 ### Fixed
 - [#428] Fixed some Ready reasons, which were not always as intended
@@ -17,11 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - [#429] Accept unbound PVCs at the desired size, e.g. restored PVCs that wait for their workload, instead of blocking the dogu installation
 ### Added
-- [#433] Report the descriptor of the installed version of a v3 dogu as JSON in `status.descriptor`
 - [#424] Add documentation about debugging V3 dogus 
-
-### Changed
-- [#433] upgrade to Helm v4
 
 ## [v3.40.0] - 2026-12-04
 ### Added
