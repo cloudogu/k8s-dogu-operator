@@ -11,7 +11,9 @@ import (
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/upgrade"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/values"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/workloads"
+	flux2 "github.com/cloudogu/k8s-dogu-operator/v3/internal/flux"
 	flux "github.com/fluxcd/helm-controller/api/v2"
+	sdk "helm.sh/helm/v3/pkg/release"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -80,6 +82,12 @@ type UpgradeDetector interface {
 
 type UpgradeScaleSelectors interface {
 	ScaleSelectors(ctx context.Context, dogu *v3beta1.Dogu) ([]labels.Selector, error)
+}
+
+type releaseReader interface {
+	StoredRelease(hr *flux.HelmRelease) (*sdk.Release, error)
+	ResolveOperation(ctx context.Context, name, namespace string) (flux2.ReleaseOperation, error)
+	Suspended(ctx context.Context, name, namespace string) (bool, error)
 }
 
 type K8sClient interface {

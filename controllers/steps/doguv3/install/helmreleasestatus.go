@@ -27,7 +27,7 @@ type HelmReleaseStatusStep struct {
 	k8sClient             K8sClient
 	eventRecorder         EventRecorder
 	resolver              valuesResolver
-	releaseReader         *fluxstate.HelmReleaseReader
+	releaseReader         releaseReader
 	helmReconcileInterval metav1.Duration
 	retryInterval         metav1.Duration
 }
@@ -36,7 +36,7 @@ func NewHelmReleaseStatusStep(
 	k8sClient K8sClient,
 	resolver valuesResolver,
 	operatorConfig *config.OperatorConfig,
-	releaseReader *fluxstate.HelmReleaseReader,
+	releaseReader releaseReader,
 	recorder EventRecorder,
 ) *HelmReleaseStatusStep {
 	return &HelmReleaseStatusStep{
@@ -150,10 +150,10 @@ func (hrs *HelmReleaseStatusStep) updateStatus(ctx context.Context, resource *v3
 		return fmt.Errorf("release %s not found", release.Name)
 	}
 	if storedRelease.Chart == nil {
-		return fmt.Errorf("release %s has no chart", release.Name)
+		return fmt.Errorf("release %s contains no chart", release.Name)
 	}
 	if storedRelease.Chart.Metadata == nil {
-		return fmt.Errorf("chart of release %s has no metadata", release.Name)
+		return fmt.Errorf("chart of release %s contains no metadata", release.Name)
 	}
 	installedVersion := stripBuildMetadata(storedRelease.Chart.Metadata.Version)
 	appVersion := storedRelease.Chart.AppVersion()

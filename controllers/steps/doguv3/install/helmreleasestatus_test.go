@@ -2,6 +2,7 @@ package install
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
@@ -488,11 +489,14 @@ func TestHelmReleaseStatusStep_stepResultForRelease(t *testing.T) {
 		{name: "upgrading", state: fluxstate.ReleaseState{Phase: fluxstate.PhaseUpgrading, Message: "msg", EverDeployed: true}, want: stepsv3.RequeueAfter(defaultRequeueAfter, v3beta1.ReasonUpgrading, "msg")},
 		{name: "install failed", state: fluxstate.ReleaseState{Phase: fluxstate.PhaseInstallFailed, Message: "msg"}, want: stepsv3.Abort(v3beta1.ReasonInstallFailed, "msg")},
 		{name: "upgrade failed", state: fluxstate.ReleaseState{Phase: fluxstate.PhaseUpgradeFailed, Message: "msg", EverDeployed: true}, want: stepsv3.Abort(v3beta1.ReasonUpgradeFailed, "msg")},
+		{name: "status update failed", state: fluxstate.ReleaseState{Phase: fluxstate.PhaseDeployed, Message: "msg"}, want: stepsv3.RequeueAfter(defaultRequeueAfter, v3beta1.ReasonInstalling, "error")},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			step := NewHelmReleaseStatusStep(NewMockK8sClient(t), nil, &config.OperatorConfig{}, nil, NewMockEventRecorder(t))
+			reader := newMockReleaseReader(t)
+			reader.EXPECT().StoredRelease(mock.Anything).Maybe().Return(nil, fmt.Errorf("error"))
+			step := NewHelmReleaseStatusStep(NewMockK8sClient(t), nil, &config.OperatorConfig{}, reader, NewMockEventRecorder(t))
 
 			got := step.stepResultForRelease(testCtx, tt.state, testDoguResource.DeepCopy(), nil)
 
@@ -573,6 +577,73 @@ func TestHelmReleaseStatusStep_stepResultForRelease(t *testing.T) {
 		assert.Equal(t, v3beta1.ReasonInstalling, got.ReadyReason)
 		assert.False(t, got.Continue)
 	})
+}
+
+func TestHelmReleaseStatusStep_updateStatus(t *testing.T) {
+
+	tests := []struct {
+		name           string
+		dogu           *v3beta1.Dogu
+		release        *sdk.Release
+		readerError    error
+		wantMsg        string
+		expectedStatus v3beta1.DoguStatus
+	}{
+		{
+			name:           "return error, if reader returns error",
+			dogu:           &v3beta1.Dogu{Name: "dogu"},
+			readerError:    fmt.Errorf("readerError"),
+			wantMsg:        "readerError",
+			expectedStatus: v3beta1.DoguStatus{},
+		},
+		{
+			name:           "return error, if no stored release is found",
+			dogu:           &v3beta1.Dogu{Name: "dogu"},
+			wantMsg:        "release dogu not found",
+			expectedStatus: v3beta1.DoguStatus{},
+		},
+		{
+			name:           "return error, if stored release contains no chart",
+			dogu:           &v3beta1.Dogu{Name: "dogu"},
+			release:        &sdk.Release{Name: "dogu"},
+			wantMsg:        "release dogu contains no chart",
+			expectedStatus: v3beta1.DoguStatus{},
+		},
+		{
+			name:           "return error, if stored release's chart is lacking metadata",
+			dogu:           &v3beta1.Dogu{Name: "dogu"},
+			release:        &sdk.Release{Name: "dogu", Chart: &chart.Chart{}},
+			wantMsg:        "chart of release dogu contains no metadata",
+			expectedStatus: v3beta1.DoguStatus{},
+		},
+		{
+			name:           "update dogu status if all data is available",
+			dogu:           &v3beta1.Dogu{Name: "dogu"},
+			release:        &sdk.Release{Name: "dogu", Chart: &chart.Chart{Metadata: &chart.Metadata{Version: "1.0.0+43bcd", AppVersion: "1.2.3"}}},
+			expectedStatus: v3beta1.DoguStatus{InstalledVersion: "1.0.0", AppVersion: "1.2.3", Status: v3beta1.DoguStatusV3},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+
+			fakeClient := fake.NewClientBuilder().WithScheme(testScheme).WithObjects(tt.dogu).WithStatusSubresource(tt.dogu).Build()
+			reader := newMockReleaseReader(t)
+			reader.EXPECT().StoredRelease(mock.Anything).Return(tt.release, tt.readerError)
+			step := NewHelmReleaseStatusStep(fakeClient, nil, &config.OperatorConfig{}, reader, NewMockEventRecorder(t))
+
+			err := step.updateStatus(t.Context(), tt.dogu, &fluxhelm.HelmRelease{Name: tt.dogu.Name})
+			if tt.wantMsg == "" {
+				assert.NoError(t, err)
+			} else {
+				assert.ErrorContains(t, err, tt.wantMsg)
+			}
+
+			assert.Equal(t, tt.expectedStatus.InstalledVersion, tt.dogu.Status.InstalledVersion)
+			assert.Equal(t, tt.expectedStatus.AppVersion, tt.dogu.Status.AppVersion)
+			assert.Equal(t, tt.expectedStatus.Status, tt.dogu.Status.Status)
+		})
+	}
 }
 
 func prepareClientAndHelmReader(t *testing.T, release *fluxhelm.HelmRelease, dogu *v3beta1.Dogu, appVersion string) (client.WithWatch, *fluxstate.HelmReleaseReader) {
