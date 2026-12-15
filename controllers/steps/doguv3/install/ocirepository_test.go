@@ -41,7 +41,7 @@ var (
 		Name:          testDoguName,
 		Version:       testVersion,
 	}
-	testDoguDescriptor = &dogulibv3.Dogu{
+	testDoguDescriptor = &dogulibv3.Descriptor{
 		Chart:   testChartURL,
 		Version: testVersion,
 	}

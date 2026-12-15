@@ -19,8 +19,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
-	helmchart "helm.sh/helm/v3/pkg/chart"
-	"helm.sh/helm/v3/pkg/chartutil"
+	chartcommon "helm.sh/helm/v4/pkg/chart/common"
+	helmchart "helm.sh/helm/v4/pkg/chart/v2"
+	chartv2util "helm.sh/helm/v4/pkg/chart/v2/util"
 	corev1 "k8s.io/api/core/v1"
 	apiext "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -45,6 +46,10 @@ func (a runtimeChartArchive) ArtifactDigest(context.Context, *v3beta1.Dogu) (str
 
 func (a runtimeChartArchive) GetChartArchive(context.Context, *v3beta1.Dogu) ([]byte, error) {
 	return a, nil
+}
+
+func (a runtimeChartArchive) ArtifactSource(context.Context, *v3beta1.Dogu) (charts.ArtifactSource, error) {
+	return charts.ArtifactSource{}, nil
 }
 
 // runtimePatchChart is a chart whose only value file is the given runtime patch template.
@@ -120,23 +125,23 @@ data:
 	chart := &helmchart.Chart{
 		Metadata: &helmchart.Metadata{APIVersion: helmchart.APIVersionV2, Name: runtimeTestDoguName, Version: "1.0.0"},
 		Values:   map[string]any{"host": "chart-default", "untouched": "chart-only"},
-		Raw:      []*helmchart.File{{Name: "values.yaml", Data: []byte("host: chart-default\nuntouched: chart-only\n")}},
+		Raw:      []*chartcommon.File{{Name: "values.yaml", Data: []byte("host: chart-default\nuntouched: chart-only\n")}},
 		Schema:   []byte(`{"type":"object","required":["host"],"properties":{"host":{"type":"string","minLength":1},"integer":{"enum":[9007199254740993]}}}`),
-		Files: []*helmchart.File{
+		Files: []*chartcommon.File{
 			{Name: "mirror-patch-tpl.yaml", Data: []byte(mirrorPatchTemplate)},
 			{Name: values.RuntimePatchTemplateFileName, Data: []byte(runtimePatchTemplate)},
 			{Name: "dogu-values-metadata.yaml", Data: []byte(valuesMetadata)},
 		},
-		Templates: []*helmchart.File{{Name: "templates/configmap.yaml", Data: []byte(parentTemplate)}},
+		Templates: []*chartcommon.File{{Name: "templates/configmap.yaml", Data: []byte(parentTemplate)}},
 	}
 	chart.AddDependency(&helmchart.Chart{
 		Metadata:  &helmchart.Metadata{APIVersion: helmchart.APIVersionV2, Name: "backend", Version: "1.0.0"},
-		Raw:       []*helmchart.File{{Name: "values.yaml", Data: []byte("applicationHost: upstream-default\n")}},
+		Raw:       []*chartcommon.File{{Name: "values.yaml", Data: []byte("applicationHost: upstream-default\n")}},
 		Values:    map[string]any{"applicationHost": "upstream-default"},
-		Templates: []*helmchart.File{{Name: "templates/configmap.yaml", Data: []byte(subchartTemplate)}},
+		Templates: []*chartcommon.File{{Name: "templates/configmap.yaml", Data: []byte(subchartTemplate)}},
 	})
 	archive := saveTestChartToArchive(t, chart)
-	service := charts.NewService(archive, &rest.Config{}, chartutil.DefaultCapabilities, flux.NewHelmReleaseReader(cl, kubernetesfake.NewClientset()))
+	service := charts.NewService(archive, &rest.Config{}, chartcommon.DefaultCapabilities, flux.NewHelmReleaseReader(cl, kubernetesfake.NewClientset()))
 	step := NewEnsureHelmReleaseStep(cl, &config.OperatorConfig{
 		DoguHelmRetryInterval: time.Minute, DoguHelmReconciliationInterval: time.Minute,
 	}, values.NewResolver(service, values.NewAssembler(cl)), record.NewFakeRecorder(10))
@@ -306,10 +311,10 @@ data:
 	chart := &helmchart.Chart{
 		Metadata:  &helmchart.Metadata{APIVersion: helmchart.APIVersionV2, Name: runtimeTestDoguName, Version: "1.0.0"},
 		Schema:    []byte(`{"type":"object","properties":{"integer":{"enum":[9007199254740993,-9223372036854775808,18446744073709551615]}}}`),
-		Templates: []*helmchart.File{{Name: "templates/configmap.yaml", Data: []byte(template)}},
+		Templates: []*chartcommon.File{{Name: "templates/configmap.yaml", Data: []byte(template)}},
 	}
 	archive := saveTestChartToArchive(t, chart)
-	service := charts.NewService(archive, &rest.Config{}, chartutil.DefaultCapabilities, flux.NewHelmReleaseReader(cl, kubernetesfake.NewClientset()))
+	service := charts.NewService(archive, &rest.Config{}, chartcommon.DefaultCapabilities, flux.NewHelmReleaseReader(cl, kubernetesfake.NewClientset()))
 
 	// Validate and render exact JSON numbers beyond float64's integer precision, including uint64's limit.
 	for _, integer := range []string{"9007199254740993", "-9223372036854775808", "18446744073709551615"} {
@@ -327,7 +332,7 @@ data:
 
 func saveTestChartToArchive(t *testing.T, chart *helmchart.Chart) runtimeChartArchive {
 	t.Helper()
-	path, err := chartutil.Save(chart, t.TempDir())
+	path, err := chartv2util.Save(chart, t.TempDir())
 	require.NoError(t, err)
 	archive, err := os.ReadFile(path)
 	require.NoError(t, err)
