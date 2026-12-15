@@ -79,7 +79,7 @@ func NewDoguV3UseCases(
 	exportModeStep := install.NewExportModeStep(k8sClient, recorder)
 	updatePendingStep := install.NewUpdatePendingStep(k8sClient)
 	volumeStatusStep := install.NewVolumeStatusStep(renderer, workloads.NewDiscovery(k8sClient), k8sClient, recorder)
-	descriptorStep := install.NewDescriptorStep(chartService, k8sClient, recorder)
+	descriptorStep := install.NewDescriptorStep(chartService, k8sClient)
 
 	unsuspendStep := deletion.NewUnsuspendHelmReleaseStep(k8sClient, recorder)
 	deleteHelmReleaseStep := deletion.NewDeleteHelmReleaseStep(k8sClient, recorder)

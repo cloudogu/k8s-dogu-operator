@@ -154,8 +154,9 @@ Komponenten im Cluster können ihn lesen, statt die Dogu-Registry abzufragen, z.
 kubectl -n ecosystem get dogus.v3beta1.k8s.cloudogu.com nexus -o jsonpath='{.status.descriptor}'
 ```
 
-Lässt sich der Deskriptor nicht ermitteln, behält der Operator den bisherigen Wert und erzeugt das Warning-Event `DescriptorFailed`.
-Die Installation selbst ist davon nicht betroffen.
+Lässt sich der Deskriptor nicht ermitteln, entfernt der Operator den bisherigen Wert, damit kein veralteter Deskriptor im Status steht.
+Die Ready-Condition bleibt dann `False` mit der Ursache in der Message, und der Operator versucht es automatisch erneut.
+Das laufende Dogu ist davon nicht betroffen.
 
 ## Häufige Fehler
 

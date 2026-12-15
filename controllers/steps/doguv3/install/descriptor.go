@@ -3,34 +3,29 @@ package install
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
 	v3beta1ac "github.com/cloudogu/k8s-dogu-lib/v3/applyconfiguration/api/v3beta1"
 	stepsv3 "github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3"
-	"github.com/cloudogu/k8s-dogu-operator/v3/internal/logging"
-	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const descriptorFieldOwner = "k8s-dogu-operator-descriptor-step"
 
-// eventDescriptorFailed is the warning event recorded if the descriptor cannot be derived or written to status.descriptor.
-const eventDescriptorFailed = "DescriptorFailed"
-
 // DescriptorStep reports the descriptor of the installed dogu version in status.descriptor.
-// A failure only keeps the previous descriptor and does not block the reconciliation, as the descriptor is purely informational.
+// If the descriptor cannot be derived, the step removes the previous one, so that no outdated descriptor remains in the status.
+// A failure requeues the reconciliation and shows up in the ready condition until the descriptor is written.
 type DescriptorStep struct {
-	source        descriptorSource
-	k8sClient     K8sClient
-	eventRecorder EventRecorder
+	source    descriptorSource
+	k8sClient K8sClient
 }
 
-func NewDescriptorStep(source descriptorSource, k8sClient K8sClient, recorder EventRecorder) *DescriptorStep {
+func NewDescriptorStep(source descriptorSource, k8sClient K8sClient) *DescriptorStep {
 	return &DescriptorStep{
-		source:        source,
-		k8sClient:     k8sClient,
-		eventRecorder: recorder,
+		source:    source,
+		k8sClient: k8sClient,
 	}
 }
 
@@ -40,8 +35,7 @@ func (ds *DescriptorStep) Run(ctx context.Context, doguResource *v3beta1.Dogu) s
 	}
 
 	if err := ds.updateDescriptor(ctx, doguResource); err != nil {
-		logging.Error(ctx, err, "failed to update descriptor of dogu", "dogu", doguResource.Name)
-		ds.eventRecorder.Event(doguResource, corev1.EventTypeWarning, eventDescriptorFailed, err.Error())
+		return stepsv3.RequeueWithError(err, v3beta1.ReasonInstalling)
 	}
 
 	return stepsv3.Continue()
@@ -51,12 +45,14 @@ func (ds *DescriptorStep) Run(ctx context.Context, doguResource *v3beta1.Dogu) s
 func (ds *DescriptorStep) updateDescriptor(ctx context.Context, doguResource *v3beta1.Dogu) error {
 	descriptor, err := ds.source.Descriptor(ctx, doguResource)
 	if err != nil {
-		return fmt.Errorf("failed to derive descriptor: %w", err)
+		err = fmt.Errorf("failed to derive descriptor: %w", err)
+		return errors.Join(err, ds.removeDescriptor(ctx, doguResource))
 	}
 
 	serialized, err := json.Marshal(descriptor)
 	if err != nil {
-		return fmt.Errorf("failed to serialize descriptor: %w", err)
+		err = fmt.Errorf("failed to serialize descriptor: %w", err)
+		return errors.Join(err, ds.removeDescriptor(ctx, doguResource))
 	}
 
 	if string(serialized) == doguResource.Status.Descriptor {
@@ -64,6 +60,15 @@ func (ds *DescriptorStep) updateDescriptor(ctx context.Context, doguResource *v3
 	}
 
 	return ds.applyDescriptor(ctx, doguResource, string(serialized))
+}
+
+// removeDescriptor clears status.descriptor.
+func (ds *DescriptorStep) removeDescriptor(ctx context.Context, doguResource *v3beta1.Dogu) error {
+	if doguResource.Status.Descriptor == "" {
+		return nil
+	}
+
+	return ds.applyDescriptor(ctx, doguResource, "")
 }
 
 // applyDescriptor owns status.descriptor via server-side apply, so it does not conflict with other status writers.

@@ -154,8 +154,9 @@ Components inside the cluster can read it instead of querying the dogu registry,
 kubectl -n ecosystem get dogus.v3beta1.k8s.cloudogu.com nexus -o jsonpath='{.status.descriptor}'
 ```
 
-If the descriptor cannot be determined, the operator keeps the previous value and records the warning event `DescriptorFailed`.
-The installation itself is not affected.
+If the descriptor cannot be determined, the operator removes the previous value, so that no outdated descriptor remains in the status.
+The ready condition then stays `False` with the cause in its message, and the operator retries automatically.
+The running dogu is not affected.
 
 ## Common errors
 

@@ -181,7 +181,7 @@ func newLifecycleFixture(t *testing.T) *lifecycleFixture {
 		install.NewHelmReleaseStatusStep(f.k8s, resolver, operatorConfig, fluxstate.NewHelmReleaseReader(f.k8s, helmClient), recorder),
 		install.NewUpdatePendingStep(f.k8s), install.NewExportModeStep(f.k8s, recorder),
 		install.NewVolumeStatusStep(renderer, workloads.NewDiscovery(f.k8s), f.k8s, recorder),
-		install.NewDescriptorStep(f.chart, f.k8s, recorder),
+		install.NewDescriptorStep(f.chart, f.k8s),
 		f.k8s, recorder,
 	)
 	return f
