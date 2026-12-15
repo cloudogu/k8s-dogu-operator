@@ -7,7 +7,7 @@ import (
 	"sync"
 
 	"github.com/cloudogu/dogu-lib/doguv3"
-	"github.com/cloudogu/dogu-lib/doguv3/descriptor"
+	"github.com/cloudogu/dogu-lib/doguv3/doguchart"
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/values"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/flux"
@@ -142,7 +142,7 @@ func (s *Service) HasMigrationJob(ctx context.Context, doguResource *v3beta1.Dog
 // Descriptor derives the descriptor of the dogu version whose chart is currently cached.
 // Namespace, chart URL and publication time do not come from the chart itself but from the dogu resource and
 // the OCIRepository.
-func (s *Service) Descriptor(ctx context.Context, doguResource *v3beta1.Dogu) (*doguv3.Dogu, error) {
+func (s *Service) Descriptor(ctx context.Context, doguResource *v3beta1.Dogu) (*doguv3.Descriptor, error) {
 	archive, err := s.archiveFor(ctx, doguResource)
 	if err != nil {
 		return nil, err
@@ -153,7 +153,7 @@ func (s *Service) Descriptor(ctx context.Context, doguResource *v3beta1.Dogu) (*
 		return nil, fmt.Errorf("failed to get chart artifact source: %w", err)
 	}
 
-	desc, err := descriptor.FromChartArchive(archive, descriptor.Source{
+	desc, err := doguchart.ReadDescriptor(archive, doguchart.Source{
 		DoguNamespace: doguResource.Spec.DoguNamespace,
 		ChartURL:      source.ChartURL,
 		PublishedAt:   source.PublishedAt,

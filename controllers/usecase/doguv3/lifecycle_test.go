@@ -48,8 +48,8 @@ type lifecycleRegistry struct {
 	upgrades []doguv3.Upgrade
 }
 
-func (r *lifecycleRegistry) Get(_ context.Context, id doguv3.Identifier) (*doguv3.Dogu, error) {
-	return &doguv3.Dogu{Chart: "oci://registry.example/scm", Version: id.Version, Upgrades: r.upgrades}, nil
+func (r *lifecycleRegistry) Get(_ context.Context, id doguv3.Identifier) (*doguv3.Descriptor, error) {
+	return &doguv3.Descriptor{Chart: "oci://registry.example/scm", Version: id.Version, Upgrades: r.upgrades}, nil
 }
 
 type lifecycleChart struct {
@@ -71,8 +71,8 @@ func (c *lifecycleChart) RuntimePatchTemplate(context.Context, *v3beta1.Dogu) ([
 }
 
 // Descriptor describes the chart of the requested version, which the OCIRepository serves once the install chain reaches the DescriptorStep.
-func (*lifecycleChart) Descriptor(_ context.Context, dogu *v3beta1.Dogu) (*doguv3.Dogu, error) {
-	return &doguv3.Dogu{Name: dogu.Spec.Name, Version: dogu.Spec.Version, Chart: "oci://registry.example/scm"}, nil
+func (*lifecycleChart) Descriptor(_ context.Context, dogu *v3beta1.Dogu) (*doguv3.Descriptor, error) {
+	return &doguv3.Descriptor{Name: dogu.Spec.Name, Version: dogu.Spec.Version, Chart: "oci://registry.example/scm"}, nil
 }
 
 func (*lifecycleChart) ValidateValues(context.Context, *v3beta1.Dogu, map[string]any) error {
@@ -380,7 +380,7 @@ func TestV3UpgradeReportsTheDescriptorOfTheInstalledVersion(t *testing.T) {
 	require.NoError(t, f.k8s.Get(t.Context(), client.ObjectKeyFromObject(f.dogu), f.dogu))
 	descriptor, err := doguv3.Parse(f.dogu.Status.Descriptor)
 	require.NoError(t, err)
-	assert.Equal(t, &doguv3.Dogu{Name: "scm", Version: "2.0.0", Chart: "oci://registry.example/scm"}, descriptor)
+	assert.Equal(t, &doguv3.Descriptor{Name: "scm", Version: "2.0.0", Chart: "oci://registry.example/scm"}, descriptor)
 }
 
 func TestV3UpgradeValueIsResetOnceTheUpgradeMigrationIsDeployed(t *testing.T) {

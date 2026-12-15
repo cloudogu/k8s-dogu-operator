@@ -22,7 +22,7 @@ import (
 )
 
 type DoguRegistryReader interface {
-	Get(ctx context.Context, doguIdentifier doguv3.Identifier) (*doguv3.Dogu, error)
+	Get(ctx context.Context, doguIdentifier doguv3.Identifier) (*doguv3.Descriptor, error)
 }
 
 type chartService interface {
@@ -32,7 +32,7 @@ type chartService interface {
 
 // descriptorSource derives the descriptor of the dogu version whose chart is currently in use.
 type descriptorSource interface {
-	Descriptor(ctx context.Context, doguResource *v3beta1.Dogu) (*doguv3.Dogu, error)
+	Descriptor(ctx context.Context, doguResource *v3beta1.Dogu) (*doguv3.Descriptor, error)
 }
 
 // valuesResolver determines the values a dogu gets.

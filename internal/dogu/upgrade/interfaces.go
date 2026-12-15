@@ -13,7 +13,7 @@ type ChangeDetector interface {
 }
 
 type DoguRegistryReader interface {
-	Get(ctx context.Context, doguIdentifier doguv3.Identifier) (*doguv3.Dogu, error)
+	Get(ctx context.Context, doguIdentifier doguv3.Identifier) (*doguv3.Descriptor, error)
 }
 
 type valueAssembler interface {

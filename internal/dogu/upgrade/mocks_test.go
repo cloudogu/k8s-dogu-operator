@@ -152,23 +152,23 @@ func (_m *MockDoguRegistryReader) EXPECT() *MockDoguRegistryReader_Expecter {
 }
 
 // Get provides a mock function for the type MockDoguRegistryReader
-func (_mock *MockDoguRegistryReader) Get(ctx context.Context, doguIdentifier doguv3.Identifier) (*doguv3.Dogu, error) {
+func (_mock *MockDoguRegistryReader) Get(ctx context.Context, doguIdentifier doguv3.Identifier) (*doguv3.Descriptor, error) {
 	ret := _mock.Called(ctx, doguIdentifier)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Get")
 	}
 
-	var r0 *doguv3.Dogu
+	var r0 *doguv3.Descriptor
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, doguv3.Identifier) (*doguv3.Dogu, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, doguv3.Identifier) (*doguv3.Descriptor, error)); ok {
 		return returnFunc(ctx, doguIdentifier)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, doguv3.Identifier) *doguv3.Dogu); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, doguv3.Identifier) *doguv3.Descriptor); ok {
 		r0 = returnFunc(ctx, doguIdentifier)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*doguv3.Dogu)
+			r0 = ret.Get(0).(*doguv3.Descriptor)
 		}
 	}
 	if returnFunc, ok := ret.Get(1).(func(context.Context, doguv3.Identifier) error); ok {
@@ -209,12 +209,12 @@ func (_c *MockDoguRegistryReader_Get_Call) Run(run func(ctx context.Context, dog
 	return _c
 }
 
-func (_c *MockDoguRegistryReader_Get_Call) Return(dogu *doguv3.Dogu, err error) *MockDoguRegistryReader_Get_Call {
+func (_c *MockDoguRegistryReader_Get_Call) Return(dogu *doguv3.Descriptor, err error) *MockDoguRegistryReader_Get_Call {
 	_c.Call.Return(dogu, err)
 	return _c
 }
 
-func (_c *MockDoguRegistryReader_Get_Call) RunAndReturn(run func(ctx context.Context, doguIdentifier doguv3.Identifier) (*doguv3.Dogu, error)) *MockDoguRegistryReader_Get_Call {
+func (_c *MockDoguRegistryReader_Get_Call) RunAndReturn(run func(ctx context.Context, doguIdentifier doguv3.Identifier) (*doguv3.Descriptor, error)) *MockDoguRegistryReader_Get_Call {
 	_c.Call.Return(run)
 	return _c
 }

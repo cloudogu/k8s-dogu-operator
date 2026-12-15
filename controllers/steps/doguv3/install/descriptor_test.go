@@ -19,10 +19,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-var nexusDescriptor = &doguv3lib.Dogu{Name: "nexus", Version: "3.75.0-1", DoguNamespace: "official"}
+var nexusDescriptor = &doguv3lib.Descriptor{Name: "nexus", Version: "3.75.0-1", DoguNamespace: "official"}
 
 // assertDescriptor asserts that the serialized descriptor parses to the expected one.
-func assertDescriptor(t *testing.T, expected *doguv3lib.Dogu, serialized string) bool {
+func assertDescriptor(t *testing.T, expected *doguv3lib.Descriptor, serialized string) bool {
 	t.Helper()
 	parsed, err := doguv3lib.Parse(serialized)
 	return assert.NoError(t, err) && assert.Equal(t, expected, parsed)
