@@ -14,6 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -140,19 +142,20 @@ func TestValidateChartStep_Run(t *testing.T) {
 			},
 		},
 		{
-			name: "reject a workload selector that requires a different dogu.name",
+			name: "reject a workload selector that requires dogu.name to be absent",
 			setup: func(t *testing.T) (*mockChartService, *mockValuesResolver, K8sClient, *v3beta1.Dogu) {
 				doguResource := testDoguResource.DeepCopy()
-				workload := &unstructured.Unstructured{Object: map[string]any{
-					"apiVersion": "apps/v1", "kind": "StatefulSet", "metadata": map[string]any{"name": "conflicting-workload"},
-					"spec": map[string]any{
-						"selector": map[string]any{"matchLabels": map[string]any{"dogu.name": "chart-name"}},
-						"template": map[string]any{"metadata": map[string]any{"labels": map[string]any{"dogu.name": "chart-name"}}},
+				rendered := toUnstructured(t, &appsv1.StatefulSet{
+					APIVersion: "apps/v1", Kind: "StatefulSet", Name: "conflicting-workload",
+					Spec: appsv1.StatefulSetSpec{
+						Selector: &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
+							{Key: "dogu.name", Operator: metav1.LabelSelectorOpDoesNotExist},
+						}},
 					},
-				}}
+				})
 				cs := newMockChartService(t)
 				cs.EXPECT().ValidateValues(mock.Anything, doguResource, map[string]any(resolvedValues)).Return(nil)
-				cs.EXPECT().Render(mock.Anything, doguResource, map[string]any(resolvedValues)).Return([]*unstructured.Unstructured{workload}, nil)
+				cs.EXPECT().Render(mock.Anything, doguResource, map[string]any(resolvedValues)).Return(rendered, nil)
 				rs := newMockValuesResolver(t)
 				rs.EXPECT().Resolve(mock.Anything, doguResource).Return(resolvedValues, nil)
 				return cs, rs, newValidationFakeClient(doguResource), doguResource
@@ -207,6 +210,37 @@ func TestValidateChartStep_Run(t *testing.T) {
 			tt.assertFn(t, doguResource)
 		})
 	}
+}
+
+func TestValidateChartStep_Run_protectsServiceSelectorOnUpgrade(t *testing.T) {
+	dogu := testDoguResource.DeepCopy()
+	dogu.Status.InstalledVersion = "0.9.0"
+	rendered := toUnstructured(t,
+		&appsv1.Deployment{
+			APIVersion: "apps/v1", Kind: "Deployment", Name: "server",
+			Spec: appsv1.DeploymentSpec{
+				Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "nexus"}},
+				Template: corev1.PodTemplateSpec{Labels: map[string]string{"app": "nexus", "dogu.name": "nexus-server"}},
+			},
+		},
+		&corev1.Service{
+			APIVersion: "v1", Kind: "Service", Name: "server",
+			Spec: corev1.ServiceSpec{Selector: map[string]string{"dogu.name": "nexus-server"}},
+		},
+	)
+	cs := newMockChartService(t)
+	cs.EXPECT().ValidateValues(mock.Anything, dogu, map[string]any(resolvedValues)).Return(nil)
+	cs.EXPECT().Render(mock.Anything, dogu, map[string]any(resolvedValues)).Return(rendered, nil)
+	rs := newMockValuesResolver(t)
+	rs.EXPECT().Resolve(mock.Anything, dogu).Return(resolvedValues, nil)
+	cl := newValidationFakeClient(dogu)
+	step := NewValidateChartStep(cs, rs, pvc.NewResizeChecker(cl), cl)
+
+	result := step.Run(t.Context(), dogu)
+
+	const message = `Deployment "server": pod template sets dogu.name="nexus-server", but the operator reserves this label for "nexus"; use a different key for chart selectors`
+	assert.Equal(t, doguv3.Abort(v3beta1.ReasonUpgradeFailed, message), result)
+	assertCondition(t, dogu, v3beta1.ConditionValid, metav1.ConditionFalse, v3beta1.ReasonRenderFailed)
 }
 
 func TestValidateChartStep_Run_requeuesWhenStatusUpdateFails(t *testing.T) {

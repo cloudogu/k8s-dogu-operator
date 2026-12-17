@@ -348,6 +348,14 @@ spec:
 			wantPending: true,
 		},
 		{
+			name: "stored deployment is up to date but the daemonset still lacks the pod label",
+			change: func(_ *v3beta1.Dogu, _ *fluxhelm.HelmRelease, stored *sdk.Release) {
+				daemonSet := strings.Replace(deployedManifest, "kind: Deployment", "kind: DaemonSet", 1)
+				stored.Manifest += strings.Replace(daemonSet, "\n        dogu.name: scm", "", 1)
+			},
+			wantPending: true,
+		},
+		{
 			name: "every stored resource must have the desired metadata",
 			change: func(_ *v3beta1.Dogu, _ *fluxhelm.HelmRelease, stored *sdk.Release) {
 				stored.Manifest += "\n---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: missing-labels\n"

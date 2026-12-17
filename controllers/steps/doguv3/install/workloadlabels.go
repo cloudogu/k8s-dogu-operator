@@ -13,7 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-var podLabelWorkloadKinds = []string{"Deployment", "StatefulSet"}
+var podLabelWorkloadKinds = []string{"Deployment", "StatefulSet", "DaemonSet"}
 
 func podLabelPostRenderer(doguName string) flux.PostRenderer {
 	patches := make([]kustomize.Patch, 0, len(podLabelWorkloadKinds))
@@ -38,19 +38,32 @@ func hasManagedPodTemplate(workload *unstructured.Unstructured) bool {
 	return workload.GetAPIVersion() == "apps/v1" && slices.Contains(podLabelWorkloadKinds, workload.GetKind())
 }
 
-func validatePodLabelSelectors(rendered []*unstructured.Unstructured, doguName string) error {
+func validatePodLabels(rendered []*unstructured.Unstructured, doguName string) error {
 	for _, workload := range rendered {
 		if !hasManagedPodTemplate(workload) {
 			continue
 		}
-		if err := validatePodLabelSelector(workload, doguName); err != nil {
+		if err := validatePodTemplateLabel(workload, doguName); err != nil {
 			return fmt.Errorf("%s %q: %w", workload.GetKind(), workload.GetName(), err)
 		}
 	}
 	return nil
 }
 
-func validatePodLabelSelector(workload *unstructured.Unstructured, doguName string) error {
+func validatePodTemplateLabel(workload *unstructured.Unstructured, doguName string) error {
+	podLabels, _, err := unstructured.NestedStringMap(workload.Object, "spec", "template", "metadata", "labels")
+	if err != nil {
+		return err
+	}
+	// Services and network policies can depend on a label even when the workload selector does not.
+	if value, found := podLabels[doguv2.DoguLabelName]; found && value != doguName {
+		return fmt.Errorf("pod template sets %s=%q, but the operator reserves this label for %q; use a different key for chart selectors", doguv2.DoguLabelName, value, doguName)
+	}
+	if podLabels == nil {
+		podLabels = map[string]string{}
+	}
+	podLabels[doguv2.DoguLabelName] = doguName
+
 	selectorMap, _, err := unstructured.NestedMap(workload.Object, "spec", "selector")
 	if err != nil {
 		return err
@@ -63,14 +76,6 @@ func validatePodLabelSelector(workload *unstructured.Unstructured, doguName stri
 	if err != nil {
 		return fmt.Errorf("invalid workload selector: %w", err)
 	}
-	podLabels, _, err := unstructured.NestedStringMap(workload.Object, "spec", "template", "metadata", "labels")
-	if err != nil {
-		return err
-	}
-	if podLabels == nil {
-		podLabels = map[string]string{}
-	}
-	podLabels[doguv2.DoguLabelName] = doguName
 	if !selector.Matches(labels.Set(podLabels)) {
 		return fmt.Errorf("pod template labels would not match spec.selector after setting %s=%q; adjust the chart selector or pod template labels", doguv2.DoguLabelName, doguName)
 	}

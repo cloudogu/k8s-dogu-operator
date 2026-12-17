@@ -16,9 +16,8 @@ import (
 // ValidateChartStep validates a dogu's chart before any HelmRelease is written. It assembles the
 // merged values, optionally validates them against the chart's values.schema.json (honoring
 // Spec.SkipSchemaValidation) and renders the chart server-side without creating or modifying any
-// cluster resource. A chart whose values violate the schema, that fails to render or that would
-// make a forbidden pvc change (shrink or storage class change) aborts the reconciliation via
-// ConditionValid so no HelmRelease is produced.
+// cluster resource. Schema errors, render failures, incompatible pod labels and forbidden PVC
+// changes abort reconciliation via ConditionValid before the release is applied.
 type ValidateChartStep struct {
 	chartService  chartService
 	resolver      valuesResolver
@@ -63,7 +62,7 @@ func (vcs *ValidateChartStep) Run(ctx context.Context, doguResource *v3beta1.Dog
 		msg := fmt.Sprintf("chart could not be rendered: %v", rErr)
 		return vcs.abort(ctx, doguResource, schemaSkippedChanged, v3beta1.ReasonRenderFailed, msg)
 	}
-	if err := validatePodLabelSelectors(rendered, doguResource.Spec.Name); err != nil {
+	if err := validatePodLabels(rendered, doguResource.Spec.Name); err != nil {
 		return vcs.abort(ctx, doguResource, schemaSkippedChanged, v3beta1.ReasonRenderFailed, err.Error())
 	}
 
