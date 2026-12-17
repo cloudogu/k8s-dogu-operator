@@ -140,6 +140,30 @@ func TestValidateChartStep_Run(t *testing.T) {
 			},
 		},
 		{
+			name: "reject a workload selector that requires a different dogu.name",
+			setup: func(t *testing.T) (*mockChartService, *mockValuesResolver, K8sClient, *v3beta1.Dogu) {
+				doguResource := testDoguResource.DeepCopy()
+				workload := &unstructured.Unstructured{Object: map[string]any{
+					"apiVersion": "apps/v1", "kind": "StatefulSet", "metadata": map[string]any{"name": "conflicting-workload"},
+					"spec": map[string]any{
+						"selector": map[string]any{"matchLabels": map[string]any{"dogu.name": "chart-name"}},
+						"template": map[string]any{"metadata": map[string]any{"labels": map[string]any{"dogu.name": "chart-name"}}},
+					},
+				}}
+				cs := newMockChartService(t)
+				cs.EXPECT().ValidateValues(mock.Anything, doguResource, map[string]any(resolvedValues)).Return(nil)
+				cs.EXPECT().Render(mock.Anything, doguResource, map[string]any(resolvedValues)).Return([]*unstructured.Unstructured{workload}, nil)
+				rs := newMockValuesResolver(t)
+				rs.EXPECT().Resolve(mock.Anything, doguResource).Return(resolvedValues, nil)
+				return cs, rs, newValidationFakeClient(doguResource), doguResource
+			},
+			want: doguv3.Abort(v3beta1.ReasonInstallFailed, fmt.Sprintf(
+				`StatefulSet "conflicting-workload": pod template labels would not match spec.selector after setting dogu.name=%q; adjust the chart selector or pod template labels`, testDoguResource.Spec.Name)),
+			assertFn: func(t *testing.T, doguResource *v3beta1.Dogu) {
+				assertCondition(t, doguResource, v3beta1.ConditionValid, metav1.ConditionFalse, v3beta1.ReasonRenderFailed)
+			},
+		},
+		{
 			name: "requeue when the values cannot be resolved",
 			setup: func(t *testing.T) (*mockChartService, *mockValuesResolver, K8sClient, *v3beta1.Dogu) {
 				doguResource := testDoguResource.DeepCopy()

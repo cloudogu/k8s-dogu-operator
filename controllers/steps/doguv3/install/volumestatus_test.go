@@ -72,7 +72,11 @@ func renderedChart(t *testing.T) []*unstructured.Unstructured {
 		&appsv1.StatefulSet{
 			APIVersion: "apps/v1", Kind: "StatefulSet",
 			Name: "nexus", Namespace: testNamespace,
-			Spec: appsv1.StatefulSetSpec{VolumeClaimTemplates: []corev1.PersistentVolumeClaim{template}},
+			Spec: appsv1.StatefulSetSpec{
+				Selector:             &metav1.LabelSelector{MatchLabels: map[string]string{"app": "nexus"}},
+				Template:             corev1.PodTemplateSpec{Labels: map[string]string{"app": "nexus"}},
+				VolumeClaimTemplates: []corev1.PersistentVolumeClaim{template},
+			},
 		},
 	)
 }

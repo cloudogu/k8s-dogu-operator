@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 
+	doguv2 "github.com/cloudogu/k8s-dogu-lib/v3/api/v2"
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
 	stepsv3 "github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3"
 	helmflux "github.com/fluxcd/helm-controller/api/v2"
@@ -125,7 +126,7 @@ func pendingReleaseChange(actual, desired *helmflux.HelmRelease, stored *sdk.Rel
 	if meta.IsStatusConditionTrue(actual.Status.Conditions, fluxmeta.ReconcilingCondition) && !suspensionAcknowledged {
 		return unknown, nil
 	}
-	metadataApplied, err := commonMetadataApplied(stored.Manifest, desired.Spec.CommonMetadata)
+	metadataApplied, err := releaseMetadataApplied(stored.Manifest, desired.Spec.CommonMetadata)
 	if err != nil {
 		return unknown, fmt.Errorf("failed to decode stored manifest for HelmRelease %s/%s: %w", actual.Namespace, actual.Name, err)
 	}
@@ -143,6 +144,9 @@ func releaseInputMatches(actual, desired *helmflux.HelmRelease) (bool, error) {
 		return false, nil
 	}
 	if !reflect.DeepEqual(desired.Spec.CommonMetadata, actual.Spec.CommonMetadata) {
+		return false, nil
+	}
+	if !reflect.DeepEqual(desired.Spec.PostRenderers, actual.Spec.PostRenderers) {
 		return false, nil
 	}
 	return equalValues(desired.GetValues(), actual.GetValues())
@@ -164,8 +168,8 @@ func equalValues(left, right map[string]any) (bool, error) {
 	return bytes.Equal(leftJSON, rightJSON), nil
 }
 
-// commonMetadataApplied checks Helm's stored manifest, not the live workloads.
-func commonMetadataApplied(manifest string, metadata *helmflux.CommonMetadata) (bool, error) {
+// releaseMetadataApplied checks Helm's stored manifest, not the live workloads.
+func releaseMetadataApplied(manifest string, metadata *helmflux.CommonMetadata) (bool, error) {
 	if metadata == nil {
 		return true, nil
 	}
@@ -183,6 +187,15 @@ func commonMetadataApplied(manifest string, metadata *helmflux.CommonMetadata) (
 		}
 		if !containsMetadata(resource.GetLabels(), metadata.Labels) || !containsMetadata(resource.GetAnnotations(), metadata.Annotations) {
 			return false, nil
+		}
+		if hasManagedPodTemplate(&resource) {
+			label, found, err := unstructured.NestedString(resource.Object, "spec", "template", "metadata", "labels", doguv2.DoguLabelName)
+			if err != nil {
+				return false, err
+			}
+			if !found || label != metadata.Labels[doguv2.DoguLabelName] {
+				return false, nil
+			}
 		}
 	}
 }

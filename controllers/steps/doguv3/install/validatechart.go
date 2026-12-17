@@ -63,6 +63,9 @@ func (vcs *ValidateChartStep) Run(ctx context.Context, doguResource *v3beta1.Dog
 		msg := fmt.Sprintf("chart could not be rendered: %v", rErr)
 		return vcs.abort(ctx, doguResource, schemaSkippedChanged, v3beta1.ReasonRenderFailed, msg)
 	}
+	if err := validatePodLabelSelectors(rendered, doguResource.Spec.Name); err != nil {
+		return vcs.abort(ctx, doguResource, schemaSkippedChanged, v3beta1.ReasonRenderFailed, err.Error())
+	}
 
 	logging.Debug(ctx, "Successfully rendered dogu helm chart", "dogu", doguResource.Spec.Name)
 

@@ -3,6 +3,7 @@ package install
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
@@ -246,10 +247,10 @@ func healthyCondition(status metav1.ConditionStatus, message string) metav1.Cond
 
 func TestHelmReleaseStatusStep_PendingChanges(t *testing.T) {
 	const deployedManifest = `---
-apiVersion: v1
-kind: ConfigMap
+apiVersion: apps/v1
+kind: Deployment
 metadata:
-  name: scm-config
+  name: scm
   labels:
     app: ces
     k8s.cloudogu.com/app: ces
@@ -258,6 +259,12 @@ metadata:
     app.kubernetes.io/name: scm
     app.kubernetes.io/version: 2.0.0
     app.kubernetes.io/part-of: ces
+spec:
+  template:
+    metadata:
+      labels:
+        dogu.name: scm
+        app: chart-label
 `
 
 	tests := []struct {
@@ -323,6 +330,20 @@ metadata:
 			name: "prepared metadata differs",
 			change: func(_ *v3beta1.Dogu, release *fluxhelm.HelmRelease, _ *sdk.Release) {
 				release.Spec.CommonMetadata.Labels[v3beta1.DoguLabelName] = "other-dogu"
+			},
+			wantPending: true,
+		},
+		{
+			name: "prepared release is missing the workload post-renderer",
+			change: func(_ *v3beta1.Dogu, release *fluxhelm.HelmRelease, _ *sdk.Release) {
+				release.Spec.PostRenderers = nil
+			},
+			wantPending: true,
+		},
+		{
+			name: "stored workload has top-level metadata but no dogu pod label",
+			change: func(_ *v3beta1.Dogu, _ *fluxhelm.HelmRelease, stored *sdk.Release) {
+				stored.Manifest = strings.Replace(deployedManifest, "\n        dogu.name: scm", "", 1)
 			},
 			wantPending: true,
 		},
