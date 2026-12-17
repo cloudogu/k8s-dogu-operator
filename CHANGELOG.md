@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#428] Improve migration between v2 and v3beta1 view of dogu CRs
 - [#433] Report the descriptor of the installed version of a v3 dogu as JSON in `status.descriptor`
 - [#436] Label v3 dogu pods in Deployments, StatefulSets and DaemonSets with `dogu.name` for timezone injection. Reject conflicting pod labels before rollout.
+- [#436] Wait for working timezone injection before installing the operator when ecosystem-core supplies a `timezoneProbe`. Upgrades and restarts skip this check.
 
 ### Changed
 - [#433] upgrade to Helm v4

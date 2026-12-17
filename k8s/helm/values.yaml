@@ -4,6 +4,8 @@ global:
   networkPolicies:
     enabled: true
   timezone: "Europe/Berlin"
+# Core supplies the admission check and kubectl image for the initial installation only.
+timezoneProbe: {}
 admissionPolicy:
   validateDoguLabels: false
 additionalImages:

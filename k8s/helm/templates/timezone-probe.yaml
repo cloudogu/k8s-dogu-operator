@@ -1,0 +1,79 @@
+{{- if and .Release.IsInstall .Values.timezoneProbe }}
+{{- $name := printf "%s-timezone-probe" (include "k8s-dogu-operator.name" .) }}
+{{- $image := required "timezoneProbe.image is required" .Values.timezoneProbe.image }}
+{{- $annotations := dict "helm.sh/hook" "pre-install" "helm.sh/hook-delete-policy" "before-hook-creation,hook-succeeded,hook-failed" }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  annotations: {{ $annotations | toJson }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  annotations: {{ $annotations | toJson }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  annotations: {{ $annotations | toJson }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  annotations: {{ merge (dict "helm.sh/hook-weight" "1") $annotations | toJson }}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 270
+  template:
+    spec:
+      serviceAccountName: {{ $name }}
+      restartPolicy: Never
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: wait-for-timezone
+          image: {{ $image | quote }}
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              cp /probe/probe.sh /tmp/probe.sh
+              echo "$PROBE_SHA256  /tmp/probe.sh" | sha256sum -c -
+              exec /bin/sh /tmp/probe.sh
+          env:
+            - name: PROBE_SHA256
+              value: {{ required "timezoneProbe.sha256 is required" .Values.timezoneProbe.sha256 | quote }}
+            - name: NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: EXPECTED_TIMEZONE
+              value: {{ .Values.global.timezone | default "UTC" | quote }}
+            - name: PROBE_IMAGE
+              value: {{ $image | quote }}
+          volumeMounts:
+            - name: probe
+              mountPath: /probe
+              readOnly: true
+      volumes:
+        - name: probe
+          configMap:
+            name: {{ required "timezoneProbe.configMap is required" .Values.timezoneProbe.configMap | quote }}
+{{- end }}
