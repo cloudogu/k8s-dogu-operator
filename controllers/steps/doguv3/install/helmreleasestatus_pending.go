@@ -9,7 +9,6 @@ import (
 	"reflect"
 	"strings"
 
-	doguv2 "github.com/cloudogu/k8s-dogu-lib/v3/api/v2"
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
 	stepsv3 "github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3"
 	helmflux "github.com/fluxcd/helm-controller/api/v2"
@@ -189,11 +188,11 @@ func releaseMetadataApplied(manifest string, metadata *helmflux.CommonMetadata) 
 			return false, nil
 		}
 		if hasManagedPodTemplate(&resource) {
-			label, found, err := unstructured.NestedString(resource.Object, "spec", "template", "metadata", "labels", doguv2.DoguLabelName)
+			marker, _, err := unstructured.NestedString(resource.Object, "spec", "template", "metadata", "annotations", doguPodAnnotation)
 			if err != nil {
 				return false, err
 			}
-			if !found || label != metadata.Labels[doguv2.DoguLabelName] {
+			if marker != "true" {
 				return false, nil
 			}
 		}

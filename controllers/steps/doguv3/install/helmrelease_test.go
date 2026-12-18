@@ -157,7 +157,7 @@ func Test_configureHelmRelease(t *testing.T) {
 		})
 	}
 
-	t.Run("only add the dogu label to managed pod templates", func(t *testing.T) {
+	t.Run("mark managed pod templates without changing labels used by Services and NetworkPolicies", func(t *testing.T) {
 		release := newTestRelease()
 		dogu := newTestDogu(false, false)
 		dogu.Spec.Name = "scm"
@@ -179,7 +179,7 @@ func Test_configureHelmRelease(t *testing.T) {
 			assert.Equal(t, "apps/v1", object["apiVersion"])
 			assert.Equal(t, kind, object["kind"])
 			assert.Equal(t, map[string]any{
-				"template": map[string]any{"metadata": map[string]any{"labels": map[string]any{"dogu.name": "scm"}}},
+				"template": map[string]any{"metadata": map[string]any{"annotations": map[string]any{"k8s.cloudogu.com/dogu-pod": "true"}}},
 			}, object["spec"])
 		}
 		assert.ElementsMatch(t, []string{"Deployment", "StatefulSet", "DaemonSet"}, kinds)

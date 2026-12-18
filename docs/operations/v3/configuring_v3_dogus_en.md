@@ -150,7 +150,7 @@ The dogu can use these values directly or derive its own values from them, e.g. 
 Before the operator rolls out a change, it checks the assembled values:
 
 1. against the dogu's `values.schema.json`, if present,
-2. by rendering the Helm chart as a dry run and checking the pod labels and workload selectors,
+2. by rendering the Helm chart as a dry run and checking the pod templates and workload selectors,
 3. for disallowed changes to volumes.
 
 If a check fails, nothing is rolled out and the dogu keeps running with its previous configuration.
@@ -159,24 +159,24 @@ The cause is shown as reason on the conditions `Valid` and `Ready`; additionally
 | Reason                  | Cause                                                  |
 |-------------------------|--------------------------------------------------------|
 | `SchemaInvalid`         | The values violate the dogu's `values.schema.json`.    |
-| `RenderFailed`          | The chart fails to render or conflicts with `dogu.name`. |
+| `RenderFailed`          | Rendering or pod template validation failed.           |
 | `VolumeShrink`          | A volume would be shrunk.                              |
 | `StorageClassImmutable` | The storage class of a volume would be changed.        |
 
-### Pod label `dogu.name`
+### Pod annotation for timezone injection
 
-The operator sets `dogu.name` to `spec.name` on the pod templates of Deployments, StatefulSets and DaemonSets.
-This lets the timezone webhook identify new dogu pods. Adding the label to an existing template can trigger a rollout
-even when the chart version and values stay the same. With `OnDelete`, recreate the pods to apply the new template.
+The operator sets the annotation `k8s.cloudogu.com/dogu-pod: "true"` on the pod templates of Deployments,
+StatefulSets and DaemonSets. The timezone webhook uses it to identify new dogu pods. The operator leaves pod
+labels, including `dogu.name`, and selectors unchanged so Services and NetworkPolicies still select the same pods.
 
-If a template sets a different value or the workload selector would no longer match, the operator stops before rollout.
-Check the `Valid` condition for the affected workload. Use a separate label such as `app.kubernetes.io/component`
-to select a subset of the dogu's pods in a Service or NetworkPolicy. The operator does not rewrite selectors.
+If a template sets a different annotation value or its labels do not match the workload selector, the operator
+stops before rollout. Check the `Valid` condition for the affected workload. Adding the annotation can trigger a
+rollout even if the chart version and values stay the same. With `OnDelete`, recreate the pods to apply the new template.
 
 ### Disabling the schema validation
 
 `spec.skipSchemaValidation: true` disables the check against the `values.schema.json`.
-The operator still renders the chart and checks pod labels, workload selectors and volumes.
+The operator still renders the chart and checks pod templates, workload selectors and volumes.
 The condition `SchemaValidationSkipped` is then `True`.
 
 > [!WARNING]

@@ -150,7 +150,7 @@ Das Dogu kann diese Werte direkt verwenden oder daraus eigene Values ableiten, z
 Bevor der Operator eine Änderung ausrollt, prüft er die zusammengesetzten Values:
 
 1. gegen die `values.schema.json` des Dogus, sofern vorhanden,
-2. durch probeweises Rendern des Helm-Charts und Prüfen der Pod-Labels und Workload-Selektoren,
+2. durch probeweises Rendern des Helm-Charts und Prüfen der Pod-Templates und Workload-Selektoren,
 3. auf unzulässige Änderungen an Volumes.
 
 Schlägt eine Prüfung fehl, wird nichts ausgerollt und das Dogu läuft mit der bisherigen Konfiguration weiter.
@@ -159,24 +159,24 @@ Die Ursache steht als Reason an den Conditions `Valid` und `Ready`, zusätzlich 
 | Reason                  | Ursache                                                   |
 |-------------------------|-----------------------------------------------------------|
 | `SchemaInvalid`         | Die Values verletzen die `values.schema.json` des Dogus.  |
-| `RenderFailed`          | Das Chart lässt sich nicht rendern oder hat einen Konflikt mit `dogu.name`. |
+| `RenderFailed`          | Das Rendern oder die Prüfung der Pod-Templates schlägt fehl. |
 | `VolumeShrink`          | Ein Volume würde verkleinert.                             |
 | `StorageClassImmutable` | Die StorageClass eines Volumes würde geändert.            |
 
-### Pod-Label `dogu.name`
+### Pod-Annotation für die Zeitzone
 
-Der Operator setzt `dogu.name` in den Pod-Templates von Deployments, StatefulSets und DaemonSets auf `spec.name`.
-So erkennt der Zeitzonen-Webhook neue Dogu-Pods. Das zusätzliche Label kann auch bei unveränderter Chart-Version
-und gleichen Values einen Rollout auslösen. Bei `OnDelete` müssen die Pods neu erstellt werden, damit das neue Template greift.
+Der Operator setzt in den Pod-Templates von Deployments, StatefulSets und DaemonSets die Annotation
+`k8s.cloudogu.com/dogu-pod: "true"`. So erkennt der Zeitzonen-Webhook neue Dogu-Pods. Der Operator lässt die
+Pod-Labels einschließlich `dogu.name` und die Selektoren unverändert. Services und NetworkPolicies wählen weiterhin dieselben Pods aus.
 
-Setzt ein Template einen anderen Wert oder würde der Workload-Selektor nicht mehr passen, bricht der Operator vor dem Rollout ab.
-Die Condition `Valid` nennt den betroffenen Workload. Soll ein Service oder eine NetworkPolicy nur einen Teil der Dogu-Pods
-auswählen, verwende dafür ein eigenes Label wie `app.kubernetes.io/component`. Der Operator ändert keine Selektoren.
+Setzt ein Template einen anderen Wert für die Annotation oder passen die Labels nicht zum Workload-Selektor,
+bricht der Operator vor dem Rollout ab. Die Condition `Valid` nennt den betroffenen Workload. Die Annotation kann
+auch bei unveränderter Chart-Version und gleichen Values einen Rollout auslösen. Bei `OnDelete` die Pods neu erstellen.
 
 ### Schema-Prüfung abschalten
 
 Mit `spec.skipSchemaValidation: true` wird die Prüfung gegen die `values.schema.json` abgeschaltet.
-Der Operator rendert das Chart weiterhin und prüft Pod-Labels, Workload-Selektoren und Volumes.
+Der Operator rendert das Chart weiterhin und prüft Pod-Templates, Workload-Selektoren und Volumes.
 Die Condition `SchemaValidationSkipped` ist dann `True`.
 
 > [!WARNING]

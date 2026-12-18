@@ -142,15 +142,17 @@ func TestValidateChartStep_Run(t *testing.T) {
 			},
 		},
 		{
-			name: "reject a workload selector that requires dogu.name to be absent",
+			name: "reject a conflicting dogu pod annotation before rollout",
 			setup: func(t *testing.T) (*mockChartService, *mockValuesResolver, K8sClient, *v3beta1.Dogu) {
 				doguResource := testDoguResource.DeepCopy()
 				rendered := toUnstructured(t, &appsv1.StatefulSet{
 					APIVersion: "apps/v1", Kind: "StatefulSet", Name: "conflicting-workload",
 					Spec: appsv1.StatefulSetSpec{
-						Selector: &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
-							{Key: "dogu.name", Operator: metav1.LabelSelectorOpDoesNotExist},
-						}},
+						Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "nexus"}},
+						Template: corev1.PodTemplateSpec{
+							Labels:      map[string]string{"app": "nexus"},
+							Annotations: map[string]string{"k8s.cloudogu.com/dogu-pod": "false"},
+						},
 					},
 				})
 				cs := newMockChartService(t)
@@ -160,8 +162,8 @@ func TestValidateChartStep_Run(t *testing.T) {
 				rs.EXPECT().Resolve(mock.Anything, doguResource).Return(resolvedValues, nil)
 				return cs, rs, newValidationFakeClient(doguResource), doguResource
 			},
-			want: doguv3.Abort(v3beta1.ReasonInstallFailed, fmt.Sprintf(
-				`StatefulSet "conflicting-workload": pod template labels would not match spec.selector after setting dogu.name=%q; adjust the chart selector or pod template labels`, testDoguResource.Spec.Name)),
+			want: doguv3.Abort(v3beta1.ReasonInstallFailed,
+				`StatefulSet "conflicting-workload": pod annotation k8s.cloudogu.com/dogu-pod="false" conflicts with the operator's value "true"`),
 			assertFn: func(t *testing.T, doguResource *v3beta1.Dogu) {
 				assertCondition(t, doguResource, v3beta1.ConditionValid, metav1.ConditionFalse, v3beta1.ReasonRenderFailed)
 			},
@@ -223,6 +225,15 @@ func TestValidateChartStep_Run_protectsServiceSelectorOnUpgrade(t *testing.T) {
 				Template: corev1.PodTemplateSpec{Labels: map[string]string{"app": "nexus", "dogu.name": "nexus-server"}},
 			},
 		},
+		&appsv1.Deployment{
+			APIVersion: "apps/v1", Kind: "Deployment", Name: "worker",
+			Spec: appsv1.DeploymentSpec{
+				Selector: &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
+					{Key: "dogu.name", Operator: metav1.LabelSelectorOpDoesNotExist},
+				}},
+				Template: corev1.PodTemplateSpec{Labels: map[string]string{"app": "worker"}},
+			},
+		},
 		&corev1.Service{
 			APIVersion: "v1", Kind: "Service", Name: "server",
 			Spec: corev1.ServiceSpec{Selector: map[string]string{"dogu.name": "nexus-server"}},
@@ -238,9 +249,8 @@ func TestValidateChartStep_Run_protectsServiceSelectorOnUpgrade(t *testing.T) {
 
 	result := step.Run(t.Context(), dogu)
 
-	const message = `Deployment "server": pod template sets dogu.name="nexus-server", but the operator reserves this label for "nexus"; use a different key for chart selectors`
-	assert.Equal(t, doguv3.Abort(v3beta1.ReasonUpgradeFailed, message), result)
-	assertCondition(t, dogu, v3beta1.ConditionValid, metav1.ConditionFalse, v3beta1.ReasonRenderFailed)
+	assert.Equal(t, doguv3.Continue(), result)
+	assertCondition(t, dogu, v3beta1.ConditionValid, metav1.ConditionTrue, v3beta1.ReasonValid)
 }
 
 func TestValidateChartStep_Run_requeuesWhenStatusUpdateFails(t *testing.T) {

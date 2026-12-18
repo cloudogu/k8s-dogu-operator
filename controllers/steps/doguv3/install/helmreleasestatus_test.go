@@ -262,8 +262,9 @@ metadata:
 spec:
   template:
     metadata:
+      annotations:
+        k8s.cloudogu.com/dogu-pod: "true"
       labels:
-        dogu.name: scm
         app: chart-label
 `
 
@@ -341,17 +342,20 @@ spec:
 			wantPending: true,
 		},
 		{
-			name: "stored workload has top-level metadata but no dogu pod label",
+			name: "a legacy dogu.name pod label cannot stand in for the new annotation",
 			change: func(_ *v3beta1.Dogu, _ *fluxhelm.HelmRelease, stored *sdk.Release) {
-				stored.Manifest = strings.Replace(deployedManifest, "\n        dogu.name: scm", "", 1)
+				stored.Manifest = strings.Replace(deployedManifest, `      annotations:
+        k8s.cloudogu.com/dogu-pod: "true"
+      labels:`, `      labels:
+        dogu.name: scm`, 1)
 			},
 			wantPending: true,
 		},
 		{
-			name: "stored deployment is up to date but the daemonset still lacks the pod label",
+			name: "stored deployment is up to date but the daemonset has the wrong pod annotation",
 			change: func(_ *v3beta1.Dogu, _ *fluxhelm.HelmRelease, stored *sdk.Release) {
 				daemonSet := strings.Replace(deployedManifest, "kind: Deployment", "kind: DaemonSet", 1)
-				stored.Manifest += strings.Replace(daemonSet, "\n        dogu.name: scm", "", 1)
+				stored.Manifest += strings.Replace(daemonSet, `k8s.cloudogu.com/dogu-pod: "true"`, `k8s.cloudogu.com/dogu-pod: "false"`, 1)
 			},
 			wantPending: true,
 		},
