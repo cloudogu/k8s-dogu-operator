@@ -150,7 +150,7 @@ The dogu can use these values directly or derive its own values from them, e.g. 
 Before the operator rolls out a change, it checks the assembled values:
 
 1. against the dogu's `values.schema.json`, if present,
-2. by rendering the Helm chart as a dry run and checking the pod templates and workload selectors,
+2. by rendering the Helm chart as a dry run and checking the pod annotation for timezone injection,
 3. for disallowed changes to volumes.
 
 If a check fails, nothing is rolled out and the dogu keeps running with its previous configuration.
@@ -169,14 +169,14 @@ The operator sets the annotation `k8s.cloudogu.com/dogu-pod: "true"` on the pod 
 StatefulSets and DaemonSets. The timezone webhook uses it to identify new dogu pods. The operator leaves pod
 labels, including `dogu.name`, and selectors unchanged so Services and NetworkPolicies still select the same pods.
 
-If a template sets a different annotation value or its labels do not match the workload selector, the operator
-stops before rollout. Check the `Valid` condition for the affected workload. Adding the annotation can trigger a
-rollout even if the chart version and values stay the same. With `OnDelete`, recreate the pods to apply the new template.
+If a template sets a different annotation value, the operator stops before rollout. The `Valid` condition identifies
+the affected workload. Adding the annotation can trigger a rollout even if the chart version and values stay the same.
+With `OnDelete`, recreate the pods to apply the new template.
 
 ### Disabling the schema validation
 
 `spec.skipSchemaValidation: true` disables the check against the `values.schema.json`.
-The operator still renders the chart and checks pod templates, workload selectors and volumes.
+The operator still renders the chart and checks the pod annotation and volumes.
 The condition `SchemaValidationSkipped` is then `True`.
 
 > [!WARNING]

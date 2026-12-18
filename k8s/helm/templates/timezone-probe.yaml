@@ -1,7 +1,10 @@
-{{- if and .Release.IsInstall .Values.timezoneProbe }}
+{{- /* The Component Operator retries an interrupted first install as a Helm upgrade. */ -}}
+{{- $manager := printf "%s-controller-manager" (include "k8s-dogu-operator.name" .) -}}
+{{- if and .Values.timezoneProbe (or .Release.IsInstall (not (lookup "apps/v1" "Deployment" .Release.Namespace $manager))) }}
 {{- $name := printf "%s-timezone-probe" (include "k8s-dogu-operator.name" .) }}
 {{- $image := required "timezoneProbe.image is required" .Values.timezoneProbe.image }}
-{{- $annotations := dict "helm.sh/hook" "pre-install" "helm.sh/hook-delete-policy" "before-hook-creation,hook-succeeded,hook-failed" }}
+{{- $hook := ternary "pre-install" "pre-upgrade" .Release.IsInstall }}
+{{- $annotations := dict "helm.sh/hook" $hook "helm.sh/hook-delete-policy" "before-hook-creation,hook-succeeded,hook-failed" }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:

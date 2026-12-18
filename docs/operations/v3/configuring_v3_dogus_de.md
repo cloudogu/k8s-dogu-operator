@@ -150,7 +150,7 @@ Das Dogu kann diese Werte direkt verwenden oder daraus eigene Values ableiten, z
 Bevor der Operator eine Änderung ausrollt, prüft er die zusammengesetzten Values:
 
 1. gegen die `values.schema.json` des Dogus, sofern vorhanden,
-2. durch probeweises Rendern des Helm-Charts und Prüfen der Pod-Templates und Workload-Selektoren,
+2. durch probeweises Rendern des Helm-Charts und Prüfen der Pod-Annotation für die Zeitzone,
 3. auf unzulässige Änderungen an Volumes.
 
 Schlägt eine Prüfung fehl, wird nichts ausgerollt und das Dogu läuft mit der bisherigen Konfiguration weiter.
@@ -169,14 +169,14 @@ Der Operator setzt in den Pod-Templates von Deployments, StatefulSets und Daemon
 `k8s.cloudogu.com/dogu-pod: "true"`. So erkennt der Zeitzonen-Webhook neue Dogu-Pods. Der Operator lässt die
 Pod-Labels einschließlich `dogu.name` und die Selektoren unverändert. Services und NetworkPolicies wählen weiterhin dieselben Pods aus.
 
-Setzt ein Template einen anderen Wert für die Annotation oder passen die Labels nicht zum Workload-Selektor,
-bricht der Operator vor dem Rollout ab. Die Condition `Valid` nennt den betroffenen Workload. Die Annotation kann
-auch bei unveränderter Chart-Version und gleichen Values einen Rollout auslösen. Bei `OnDelete` die Pods neu erstellen.
+Setzt ein Template einen anderen Wert für die Annotation, bricht der Operator vor dem Rollout ab. Die Condition `Valid`
+nennt den betroffenen Workload. Die Annotation kann auch bei unveränderter Chart-Version und gleichen Values einen
+Rollout auslösen. Bei `OnDelete` die Pods neu erstellen.
 
 ### Schema-Prüfung abschalten
 
 Mit `spec.skipSchemaValidation: true` wird die Prüfung gegen die `values.schema.json` abgeschaltet.
-Der Operator rendert das Chart weiterhin und prüft Pod-Templates, Workload-Selektoren und Volumes.
+Der Operator rendert das Chart weiterhin und prüft die Pod-Annotation und die Volumes.
 Die Condition `SchemaValidationSkipped` ist dann `True`.
 
 > [!WARNING]

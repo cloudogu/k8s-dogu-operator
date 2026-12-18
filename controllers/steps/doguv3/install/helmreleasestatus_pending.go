@@ -188,7 +188,7 @@ func releaseMetadataApplied(manifest string, metadata *helmflux.CommonMetadata) 
 			return false, nil
 		}
 		if hasManagedPodTemplate(&resource) {
-			marker, _, err := unstructured.NestedString(resource.Object, "spec", "template", "metadata", "annotations", doguPodAnnotation)
+			marker, _, err := podAnnotation(&resource)
 			if err != nil {
 				return false, err
 			}

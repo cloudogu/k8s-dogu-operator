@@ -11,10 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#428] Improve migration between v2 and v3beta1 view of dogu CRs
 - [#433] Report the descriptor of the installed version of a v3 dogu as JSON in `status.descriptor`
 - [#436] Annotate v3 dogu pods in Deployments, StatefulSets and DaemonSets for timezone injection without changing which pods Services or NetworkPolicies select.
-- [#436] Wait for working timezone injection before installing the operator when ecosystem-core supplies a `timezoneProbe`. Upgrades and restarts skip this check.
+- [#436] Check timezone injection before creating the operator Deployment when Core supplies a `timezoneProbe`, including retries after an interrupted installation.
 
 ### Changed
 - [#433] upgrade to Helm v4
+- [#436] Require `k8s-dogu-operator-crd` 3.8.0 or newer within 3.x for `status.descriptor`.
 
 ### Fixed
 - [#428] Fixed some Ready reasons, which were not always as intended

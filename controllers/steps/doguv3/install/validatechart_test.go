@@ -239,6 +239,11 @@ func TestValidateChartStep_Run_protectsServiceSelectorOnUpgrade(t *testing.T) {
 			Spec: corev1.ServiceSpec{Selector: map[string]string{"dogu.name": "nexus-server"}},
 		},
 	)
+	var original []*unstructured.Unstructured
+	for _, resource := range rendered {
+		original = append(original, resource.DeepCopy())
+	}
+
 	cs := newMockChartService(t)
 	cs.EXPECT().ValidateValues(mock.Anything, dogu, map[string]any(resolvedValues)).Return(nil)
 	cs.EXPECT().Render(mock.Anything, dogu, map[string]any(resolvedValues)).Return(rendered, nil)
@@ -251,6 +256,7 @@ func TestValidateChartStep_Run_protectsServiceSelectorOnUpgrade(t *testing.T) {
 
 	assert.Equal(t, doguv3.Continue(), result)
 	assertCondition(t, dogu, v3beta1.ConditionValid, metav1.ConditionTrue, v3beta1.ReasonValid)
+	assert.Equal(t, original, rendered, "validation must preserve pod labels and workload and Service selectors")
 }
 
 func TestValidateChartStep_Run_requeuesWhenStatusUpdateFails(t *testing.T) {
