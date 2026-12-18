@@ -23,6 +23,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/yaml"
 )
 
 func Test_combineValues(t *testing.T) {
@@ -155,6 +156,34 @@ func Test_configureHelmRelease(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("mark managed pod templates without changing labels used by Services and NetworkPolicies", func(t *testing.T) {
+		release := newTestRelease()
+		dogu := newTestDogu(false, false)
+		dogu.Spec.Name = "scm"
+
+		configureHelmRelease(release, dogu, nil, nil, &metav1.Duration{})
+
+		require.Len(t, release.Spec.PostRenderers, 1)
+		renderer := release.Spec.PostRenderers[0].Kustomize
+		require.NotNil(t, renderer)
+		var kinds []string
+		for _, patch := range renderer.Patches {
+			require.NotNil(t, patch.Target)
+			kind := patch.Target.Kind
+			kinds = append(kinds, kind)
+			assert.Equal(t, &kustomize.Selector{Group: "apps", Version: "v1", Kind: kind}, patch.Target)
+
+			var object map[string]any
+			require.NoError(t, yaml.UnmarshalStrict([]byte(patch.Patch), &object))
+			assert.Equal(t, "apps/v1", object["apiVersion"])
+			assert.Equal(t, kind, object["kind"])
+			assert.Equal(t, map[string]any{
+				"template": map[string]any{"metadata": map[string]any{"annotations": map[string]any{"k8s.cloudogu.com/dogu-pod": "true"}}},
+			}, object["spec"])
+		}
+		assert.ElementsMatch(t, []string{"Deployment", "StatefulSet", "DaemonSet"}, kinds)
+	})
 
 	t.Run("propagate schema validation setting and re-enable it", func(t *testing.T) {
 		release := &fluxhelm.HelmRelease{}

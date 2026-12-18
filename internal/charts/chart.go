@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/flux"
@@ -115,7 +117,9 @@ func (c *chart) getTemplateFile(name string) ([]byte, bool) {
 func parseRenderedFilesToObjects(renderedFiles map[string]string) ([]*unstructured.Unstructured, error) {
 	var objects []*unstructured.Unstructured
 
-	for fileName, content := range renderedFiles {
+	// Keep the first validation error stable across reconciliations.
+	for _, fileName := range slices.Sorted(maps.Keys(renderedFiles)) {
+		content := renderedFiles[fileName]
 		// Skip empty files, NOTES.txt, and template partials (_helpers.tpl)
 		if !isRenderableYAML(fileName, content) {
 			continue

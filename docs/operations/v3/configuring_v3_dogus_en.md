@@ -150,7 +150,7 @@ The dogu can use these values directly or derive its own values from them, e.g. 
 Before the operator rolls out a change, it checks the assembled values:
 
 1. against the dogu's `values.schema.json`, if present,
-2. by rendering the Helm chart as a dry run,
+2. by rendering the Helm chart as a dry run and checking the pod annotation for timezone injection,
 3. for disallowed changes to volumes.
 
 If a check fails, nothing is rolled out and the dogu keeps running with its previous configuration.
@@ -159,14 +159,24 @@ The cause is shown as reason on the conditions `Valid` and `Ready`; additionally
 | Reason                  | Cause                                                  |
 |-------------------------|--------------------------------------------------------|
 | `SchemaInvalid`         | The values violate the dogu's `values.schema.json`.    |
-| `RenderFailed`          | The Helm chart cannot be rendered with the values.     |
+| `RenderFailed`          | Rendering or pod template validation failed.           |
 | `VolumeShrink`          | A volume would be shrunk.                              |
 | `StorageClassImmutable` | The storage class of a volume would be changed.        |
+
+### Pod annotation for timezone injection
+
+The operator sets the annotation `k8s.cloudogu.com/dogu-pod: "true"` on the pod templates of Deployments,
+StatefulSets and DaemonSets. The timezone webhook uses it to identify new dogu pods. The operator leaves pod
+labels, including `dogu.name`, and selectors unchanged so Services and NetworkPolicies still select the same pods.
+
+If a template sets a different annotation value, the operator stops before rollout. The `Valid` condition identifies
+the affected workload. Adding the annotation can trigger a rollout even if the chart version and values stay the same.
+With `OnDelete`, recreate the pods to apply the new template.
 
 ### Disabling the schema validation
 
 `spec.skipSchemaValidation: true` disables the check against the `values.schema.json`.
-The dry-run rendering and the volume checks still take place.
+The operator still renders the chart and checks the pod annotation and volumes.
 The condition `SchemaValidationSkipped` is then `True`.
 
 > [!WARNING]
