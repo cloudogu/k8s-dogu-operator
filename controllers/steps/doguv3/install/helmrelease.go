@@ -150,8 +150,9 @@ func configureHelmRelease(release *flux.HelmRelease, doguResource *doguv3.Dogu, 
 			Ignore: []flux.IgnoreRule{},
 		},
 		// PVC resize, as the third possible reason for a suspension, is handled in earlier steps
-		Suspend: doguResource.Spec.Stopped || doguResource.Spec.PauseReconciliation,
-		Values:  values,
+		Suspend:       doguResource.Spec.Stopped || doguResource.Spec.PauseReconciliation,
+		Values:        values,
+		PostRenderers: []flux.PostRenderer{podAnnotationPostRenderer()},
 		CommonMetadata: &flux.CommonMetadata{
 			Annotations: nil,
 			Labels: map[string]string{

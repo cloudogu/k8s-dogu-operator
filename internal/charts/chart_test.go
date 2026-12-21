@@ -194,6 +194,17 @@ func Test_chart_render_processesDependencies(t *testing.T) {
 func Test_parseRenderedFilesToObjects(t *testing.T) {
 	const cm = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\n"
 
+	t.Run("report the first invalid template in filename order", func(t *testing.T) {
+		files := map[string]string{
+			"templates/worker.yaml": "kind: [",
+			"templates/server.yaml": "kind: [",
+		}
+
+		_, err := parseRenderedFilesToObjects(files)
+
+		require.ErrorContains(t, err, "templates/server.yaml")
+	})
+
 	tests := []struct {
 		name      string
 		files     map[string]string
