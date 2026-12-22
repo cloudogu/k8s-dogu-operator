@@ -51,5 +51,5 @@ If dev mode is disabled, the operator ignores the annotations, uses the dogu reg
 Remove the annotation `k8s.cloudogu.com/dev-chart-url` and set `spec.version` to a version from the dogu registry.
 On the next reconcile, the operator uses the dogu registry again.
 
-The operator only reacts to changes of the spec of the dogu CR.
-Changing just the annotations therefore only takes effect once `spec.version` changes as well.
+Besides changes of the spec, the operator also reacts to changes of the annotations `k8s.cloudogu.com/dev-chart-url` and `k8s.cloudogu.com/dev-chart-insecure`.
+Setting, changing or removing one of them starts a reconcile of the dogu immediately, even if `spec.version` stays the same.

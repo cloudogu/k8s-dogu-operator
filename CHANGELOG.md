@@ -5,16 +5,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-### Changed
-- [#430] Extend the docs of the v2 to v3 migration
 
 ### Added
+- [#397] Block the migration of a v2 dogu if the `appVersion` of the v3 chart does not match the installed v2 dogu version (without the dogu revision `-N`)
 - [#428] Migrate the status of dogu CRs on migration from dogu API version v2 to v3
 - [#428] Improve migration between v2 and v3beta1 view of dogu CRs
 - [#433] Report the descriptor of the installed version of a v3 dogu as JSON in `status.descriptor`
 
 ### Changed
+- [#430] Extend the docs of the v2 to v3 migration
 - [#433] upgrade to Helm v4
+- [#397] A change of the annotations `k8s.cloudogu.com/migration-accepted-app-version`, `k8s.cloudogu.com/dev-chart-url` or `k8s.cloudogu.com/dev-chart-insecure` of a v3 dogu triggers its reconciliation, even if its spec is unchanged
 
 ### Fixed
 - [#428] Fixed some Ready reasons, which were not always as intended

@@ -16,6 +16,7 @@ The examples assume the namespace `ecosystem` and use the Nexus dogu.
 
 1. The operator checks whether the v2 dogu can be migrated, see [Prerequisites](#prerequisites).
 2. It pulls the chart of the target version and validates it together with the values.
+   It checks that the chart contains the same application version as the v2 dogu, see [Application version](#application-version).
    If this fails, the v2 dogu remains untouched.
 3. It copies the credentials of the service accounts from the sensitive config of the v2 dogu into the secret
    `<dogu>-migration`.
@@ -43,6 +44,7 @@ Otherwise, the migration fails with `MigrationFailed` before the data would be l
 
 - v3 dogus are enabled in the operator, see [Installing v3 dogus](installing_v3_dogus_en.md#prerequisites).
 - The target version exists as a v3 dogu and supports the migration from v2, see the release notes of the dogu.
+- The `appVersion` of the target chart matches the installed v2 version, see [Application version](#application-version).
 - The versions of the shared dogus fit the target version, see [Version compatibility](#version-compatibility).
 - The v2 dogu is installed and no operation is running.
 - Support mode and export mode are not active and the volume of the dogu is not being resized.
@@ -51,13 +53,39 @@ If one of the last two points is not met, the operator does not start the migrat
 The dogu then stays `Ready=False` with the reason `MigrationPending` and the message `The migration to v3 is blocked by the v2 dogu: <reason>`.
 The operator checks again every minute and starts the migration as soon as the cause is gone.
 
+### Application version
+
+The migration only takes over the data of the dogu; it is not an upgrade of the application.
+Therefore, the `appVersion` of the target chart must match the installed version of the v2 dogu without the dogu revision.
+Example: the v2 dogu `2.4.48-3` can only be migrated to a chart with `appVersion: 2.4.48`.
+The version of the chart itself (`spec.version`) is independent of it.
+
+If the versions do not match, the operator aborts the migration with `MigrationFailed` before changing the v2 dogu.
+Then either upgrade the v2 dogu to a version for which a v3 chart exists, or set `spec.version` to a matching chart.
+
+If there is no v3 chart with the exact application version, a different `appVersion` can be accepted explicitly with the annotation `k8s.cloudogu.com/migration-accepted-app-version`.
+Its value must be exactly the `appVersion` of the target chart:
+
+```bash
+kubectl -n ecosystem annotate dogus.v3beta1.k8s.cloudogu.com nexus \
+  k8s.cloudogu.com/migration-accepted-app-version=<appVersion>
+```
+Setting the annotation resumes a migration that is blocked because of the version.
+
+> [!WARNING]
+> The operator then migrates the data of the v2 dogu into a different version of the application.
+> Check the release notes of the dogu whether the data of the installed version can be taken over by the target version.
+
+If the chart of `spec.version` has a different `appVersion` than the annotation, the migration is still blocked.
+The annotation has no effect after the migration and can be removed.
+
 ### Version compatibility
 
 If the v2 dogu stores data in a shared dogu, e.g. its database in `postgresql`, the migration jobs take over this data from the shared v2 dogu into the v3 dogu.
 For this, the version in the v3 dogu must fit the version in the shared v2 dogu.
 If the versions do not fit, the data cannot be taken over and the migration fails.
 
-Therefore, compare the release notes of the target version with the installed version of the shared dogu before the migration.
+Therefore, compare the release notes of the target version with the installed version of the shared dogu before the migration. **There is no automatic version check, because the determination of compatibility is dogu-dependent!**
 
 ### Transferring the configuration
 
@@ -147,6 +175,7 @@ kubectl -n ecosystem get events --field-selector involvedObject.kind=Dogu,involv
 | Normal  | `MigrationPending` | `Migration resources removed`                                               |
 | Normal  | `ReconcileSucceeded` | `Dogu reconciliation completed successfully`                              |
 | Warning | `MigrationPending` | A step failed temporarily; the operator retries it automatically.           |
+| Warning | `MigrationPending` | `The appVersion "3.1.2" does not match the version "3.1.1" of the installed v2 dogu; continuing because of the annotation ...`, see [Application version](#application-version). |
 | Warning | `MigrationFailed`  | The migration was aborted, see [Failed migration](#failed-migration).       |
 
 The migration jobs and their logs:
@@ -177,8 +206,12 @@ The operator does not repeat completed steps.
    The [troubleshooting](#troubleshooting) section gives further hints.
 2. Fix the cause.
 3. Resume the migration.
-   The operator checks the migration again as soon as the dogu resource or one of its resources changes,
-   e.g. `spec.version`, the sensitive config `<dogu>-config` or the HelmRelease of the dogu.
+   The operator checks the migration again as soon as the dogu resource or one of its resources changes, e.g.:
+   - `spec.version`
+   - the annotations `k8s.cloudogu.com/migration-accepted-app-version`, `k8s.cloudogu.com/dev-chart-url` and `k8s.cloudogu.com/dev-chart-insecure`
+   - the sensitive config `<dogu>-config`
+   - the HelmRelease of the dogu
+
    If a migration job failed, [restart the migration jobs](#restarting-the-migration-jobs).
 4. Follow the progress as described in [Following the migration](#following-the-migration).
 
@@ -190,6 +223,8 @@ The operator does not repeat completed steps.
 | `Migration job "<job>" did not complete within <duration>`                      | A migration job took longer than `migrationJobCompletionTimeout`. Increase the timeout and [restart the migration jobs](#restarting-the-migration-jobs).                                                               |
 | `No migration job of dogu "<dogu>" found within <duration>`                     | No migration job appeared within `migrationJobStartTimeout`. Check the HelmRelease of the dogu (`kubectl -n ecosystem get helmrelease nexus`), fix the cause and [restart the migration jobs](#restarting-the-migration-jobs). |
 | `the chart ships no migration job, so the data of the migration volume claim ...` | The target version does not support the migration. Set `spec.version` to a version that supports it; the migration then continues automatically.                                                                   |
+| `The migration to v3 is blocked: the appVersion "<appVersion>" does not match the version "<version>" of the installed v2 dogu` | The chart of the target version contains a different application version than the v2 dogu. Either set `spec.version` to a matching chart or update the v2 dogu to the appropriate version. As a last resort you may accept the difference, see [Application version](#application-version). |
+| `The migration to v3 is blocked: the chart version "<version>" does not have an appVersion set` | The chart cannot be checked. Set `spec.version` to a chart with a proper `appVersion` set. |
 | `failed to parse sensitive config: ...`, `... both result in the migration secret key ...` | The sensitive config of the v2 dogu (`<dogu>-config`) cannot be read. Correct the secret; the migration then continues automatically. The v2 dogu is still running in this case.                                 |
 
 ### Restarting the migration jobs
