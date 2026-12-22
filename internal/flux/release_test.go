@@ -8,9 +8,10 @@ import (
 	helmv2 "github.com/fluxcd/helm-controller/api/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	sdk "helm.sh/helm/v3/pkg/release"
-	"helm.sh/helm/v3/pkg/storage"
-	"helm.sh/helm/v3/pkg/storage/driver"
+	releasecommon "helm.sh/helm/v4/pkg/release/common"
+	sdk "helm.sh/helm/v4/pkg/release/v1"
+	"helm.sh/helm/v4/pkg/storage"
+	"helm.sh/helm/v4/pkg/storage/driver"
 	"k8s.io/apimachinery/pkg/runtime"
 	kubernetesfake "k8s.io/client-go/kubernetes/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -58,11 +59,11 @@ func TestHelmReleaseReader_StoredRelease(t *testing.T) {
 				Name:      "installed-cas",
 				Namespace: "workloads",
 				Version:   revision,
-				Info:      &sdk.Info{Status: sdk.StatusDeployed},
+				Info:      &sdk.Info{Status: releasecommon.StatusDeployed},
 				Config:    map[string]any{"mode": "old"},
 			}
 			if revision == 2 {
-				stored.Info.Status = sdk.StatusFailed
+				stored.Info.Status = releasecommon.StatusFailed
 				stored.Config["mode"] = "new"
 				stored.Manifest = `
 apiVersion: v1
@@ -80,7 +81,7 @@ metadata:
 		require.NoError(t, err)
 		require.NotNil(t, stored)
 		assert.Equal(t, 2, stored.Version)
-		assert.Equal(t, sdk.StatusFailed, stored.Info.Status)
+		assert.Equal(t, releasecommon.StatusFailed, stored.Info.Status)
 		assert.Equal(t, map[string]any{"mode": "new"}, stored.Config)
 		assert.Contains(t, stored.Manifest, "kind: Service")
 	})
@@ -128,5 +129,53 @@ func TestHelmReleaseReader_ResolveOperation(t *testing.T) {
 
 		require.Error(t, err)
 		assert.ErrorContains(t, err, "failed to get HelmRelease ecosystem/cas")
+	})
+}
+
+func TestHelmReleaseReader_Suspended(t *testing.T) {
+	ctx := context.Background()
+	suspendedRelease := func(suspend bool) *helmv2.HelmRelease {
+		release := helmRelease("cas", "ecosystem")
+		release.Spec.Suspend = suspend
+		return release
+	}
+
+	t.Run("reports a requested suspension", func(t *testing.T) {
+		cl := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(suspendedRelease(true)).Build()
+
+		suspended, err := NewHelmReleaseReader(cl, nil).Suspended(ctx, "cas", "ecosystem")
+
+		require.NoError(t, err)
+		assert.True(t, suspended)
+	})
+
+	t.Run("reports a release that is not suspended", func(t *testing.T) {
+		cl := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(suspendedRelease(false)).Build()
+
+		suspended, err := NewHelmReleaseReader(cl, nil).Suspended(ctx, "cas", "ecosystem")
+
+		require.NoError(t, err)
+		assert.False(t, suspended)
+	})
+
+	t.Run("a missing HelmRelease is not suspended", func(t *testing.T) {
+		cl := fake.NewClientBuilder().WithScheme(testScheme(t)).Build()
+
+		suspended, err := NewHelmReleaseReader(cl, nil).Suspended(ctx, "cas", "ecosystem")
+
+		require.NoError(t, err)
+		assert.False(t, suspended)
+	})
+
+	t.Run("fails when the HelmRelease cannot be read", func(t *testing.T) {
+		cl := fake.NewClientBuilder().WithScheme(testScheme(t)).WithInterceptorFuncs(interceptor.Funcs{
+			Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+				return errors.New("get failed")
+			},
+		}).Build()
+
+		_, err := NewHelmReleaseReader(cl, nil).Suspended(ctx, "cas", "ecosystem")
+
+		require.ErrorContains(t, err, "failed to get HelmRelease ecosystem/cas: get failed")
 	})
 }

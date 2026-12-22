@@ -12,15 +12,16 @@ import (
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
 	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/config"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/charts"
+	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/pvc"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/values"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/flux"
 	helmflux "github.com/fluxcd/helm-controller/api/v2"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
-	helmchart "helm.sh/helm/v3/pkg/chart"
-	"helm.sh/helm/v3/pkg/chartutil"
+	chartcommon "helm.sh/helm/v4/pkg/chart/common"
+	helmchart "helm.sh/helm/v4/pkg/chart/v2"
+	chartv2util "helm.sh/helm/v4/pkg/chart/v2/util"
 	corev1 "k8s.io/api/core/v1"
 	apiext "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -45,6 +46,21 @@ func (a runtimeChartArchive) ArtifactDigest(context.Context, *v3beta1.Dogu) (str
 
 func (a runtimeChartArchive) GetChartArchive(context.Context, *v3beta1.Dogu) ([]byte, error) {
 	return a, nil
+}
+
+func (a runtimeChartArchive) ArtifactSource(context.Context, *v3beta1.Dogu) (charts.ArtifactSource, error) {
+	return charts.ArtifactSource{}, nil
+}
+
+// runtimePatchChart is a chart whose only value file is the given runtime patch template.
+type runtimePatchChart []byte
+
+func (c runtimePatchChart) DoguMetaValues(context.Context, *v3beta1.Dogu) ([]byte, bool, error) {
+	return nil, false, nil
+}
+
+func (c runtimePatchChart) RuntimePatchTemplate(context.Context, *v3beta1.Dogu) ([]byte, bool, error) {
+	return c, true, nil
 }
 
 // TestRuntimePatchesHelmRelease exercises the real archive/service/assembler/validator path,
@@ -109,27 +125,27 @@ data:
 	chart := &helmchart.Chart{
 		Metadata: &helmchart.Metadata{APIVersion: helmchart.APIVersionV2, Name: runtimeTestDoguName, Version: "1.0.0"},
 		Values:   map[string]any{"host": "chart-default", "untouched": "chart-only"},
-		Raw:      []*helmchart.File{{Name: "values.yaml", Data: []byte("host: chart-default\nuntouched: chart-only\n")}},
+		Raw:      []*chartcommon.File{{Name: "values.yaml", Data: []byte("host: chart-default\nuntouched: chart-only\n")}},
 		Schema:   []byte(`{"type":"object","required":["host"],"properties":{"host":{"type":"string","minLength":1},"integer":{"enum":[9007199254740993]}}}`),
-		Files: []*helmchart.File{
+		Files: []*chartcommon.File{
 			{Name: "mirror-patch-tpl.yaml", Data: []byte(mirrorPatchTemplate)},
 			{Name: values.RuntimePatchTemplateFileName, Data: []byte(runtimePatchTemplate)},
 			{Name: "dogu-values-metadata.yaml", Data: []byte(valuesMetadata)},
 		},
-		Templates: []*helmchart.File{{Name: "templates/configmap.yaml", Data: []byte(parentTemplate)}},
+		Templates: []*chartcommon.File{{Name: "templates/configmap.yaml", Data: []byte(parentTemplate)}},
 	}
 	chart.AddDependency(&helmchart.Chart{
 		Metadata:  &helmchart.Metadata{APIVersion: helmchart.APIVersionV2, Name: "backend", Version: "1.0.0"},
-		Raw:       []*helmchart.File{{Name: "values.yaml", Data: []byte("applicationHost: upstream-default\n")}},
+		Raw:       []*chartcommon.File{{Name: "values.yaml", Data: []byte("applicationHost: upstream-default\n")}},
 		Values:    map[string]any{"applicationHost": "upstream-default"},
-		Templates: []*helmchart.File{{Name: "templates/configmap.yaml", Data: []byte(subchartTemplate)}},
+		Templates: []*chartcommon.File{{Name: "templates/configmap.yaml", Data: []byte(subchartTemplate)}},
 	})
 	archive := saveTestChartToArchive(t, chart)
-	service := charts.NewService(archive, &rest.Config{}, chartutil.DefaultCapabilities, flux.NewHelmReleaseReader(cl, kubernetesfake.NewClientset()))
+	service := charts.NewService(archive, &rest.Config{}, chartcommon.DefaultCapabilities, flux.NewHelmReleaseReader(cl, kubernetesfake.NewClientset()))
 	step := NewEnsureHelmReleaseStep(cl, &config.OperatorConfig{
 		DoguHelmRetryInterval: time.Minute, DoguHelmReconciliationInterval: time.Minute,
-	}, service, values.NewAssembler(cl), record.NewFakeRecorder(10))
-	validateStep := NewValidateChartStep(service, values.NewAssembler(cl), cl)
+	}, values.NewResolver(service, values.NewAssembler(cl)), record.NewFakeRecorder(10))
+	validateStep := NewValidateChartStep(service, values.NewResolver(service, values.NewAssembler(cl)), pvc.NewResizeChecker(cl), cl)
 
 	// The fixture checks string preservation, not hostname validity. The schema rejects only empty strings.
 	for _, host := range []string{"first.example", "O'Reilly: #quoted\n", "changed.example", ""} {
@@ -189,10 +205,8 @@ func TestRuntimePatchesValidationFailures(t *testing.T) {
 		t.Run(fmt.Sprintf("skipSchema=%t", skip), func(t *testing.T) {
 			cl, dogu := runtimeFailureFixture(t, "fqdn: new.example")
 			dogu.Spec.SkipSchemaValidation = skip
-			service := newMockChartService(t)
-			service.EXPECT().DoguMetaValues(mock.Anything, dogu).Return(nil, false, nil).Once()
-			service.EXPECT().RuntimePatchTemplate(mock.Anything, dogu).Return([]byte(patch), true, nil).Once()
-			step := NewValidateChartStep(service, values.NewAssembler(cl), cl)
+			resolver := values.NewResolver(runtimePatchChart(patch), values.NewAssembler(cl))
+			step := NewValidateChartStep(newMockChartService(t), resolver, NewMockResizeChecker(t), cl)
 
 			result := step.Run(t.Context(), dogu)
 
@@ -246,10 +260,8 @@ func TestRuntimePatchesWriteFailuresPreserveHelmRelease(t *testing.T) {
 			require.NoError(t, cl.Create(ctx, release))
 			require.NoError(t, cl.Get(ctx, client.ObjectKeyFromObject(release), release))
 			before := release.DeepCopy()
-			service := newMockChartService(t)
-			service.EXPECT().DoguMetaValues(mock.Anything, dogu).Return(nil, false, nil).Once()
-			service.EXPECT().RuntimePatchTemplate(mock.Anything, dogu).Return([]byte(tt.template), true, nil).Once()
-			step := NewEnsureHelmReleaseStep(cl, &config.OperatorConfig{}, service, values.NewAssembler(cl), record.NewFakeRecorder(10))
+			resolver := values.NewResolver(runtimePatchChart(tt.template), values.NewAssembler(cl))
+			step := NewEnsureHelmReleaseStep(cl, &config.OperatorConfig{}, resolver, record.NewFakeRecorder(10))
 
 			result := step.Run(ctx, dogu)
 
@@ -299,17 +311,17 @@ data:
 	chart := &helmchart.Chart{
 		Metadata:  &helmchart.Metadata{APIVersion: helmchart.APIVersionV2, Name: runtimeTestDoguName, Version: "1.0.0"},
 		Schema:    []byte(`{"type":"object","properties":{"integer":{"enum":[9007199254740993,-9223372036854775808,18446744073709551615]}}}`),
-		Templates: []*helmchart.File{{Name: "templates/configmap.yaml", Data: []byte(template)}},
+		Templates: []*chartcommon.File{{Name: "templates/configmap.yaml", Data: []byte(template)}},
 	}
 	archive := saveTestChartToArchive(t, chart)
-	service := charts.NewService(archive, &rest.Config{}, chartutil.DefaultCapabilities, flux.NewHelmReleaseReader(cl, kubernetesfake.NewClientset()))
+	service := charts.NewService(archive, &rest.Config{}, chartcommon.DefaultCapabilities, flux.NewHelmReleaseReader(cl, kubernetesfake.NewClientset()))
 
 	// Validate and render exact JSON numbers beyond float64's integer precision, including uint64's limit.
 	for _, integer := range []string{"9007199254740993", "-9223372036854775808", "18446744073709551615"} {
-		values := map[string]any{"integer": json.Number(integer)}
-		require.NoError(t, service.ValidateValues(ctx, dogu, values))
+		testValues := map[string]any{"integer": json.Number(integer)}
+		require.NoError(t, service.ValidateValues(ctx, dogu, testValues))
 
-		objects, renderErr := service.Render(ctx, dogu, values)
+		objects, renderErr := service.Render(ctx, dogu, testValues)
 
 		require.NoError(t, renderErr)
 		require.Len(t, objects, 1)
@@ -320,7 +332,7 @@ data:
 
 func saveTestChartToArchive(t *testing.T, chart *helmchart.Chart) runtimeChartArchive {
 	t.Helper()
-	path, err := chartutil.Save(chart, t.TempDir())
+	path, err := chartv2util.Save(chart, t.TempDir())
 	require.NoError(t, err)
 	archive, err := os.ReadFile(path)
 	require.NoError(t, err)

@@ -5,6 +5,74 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Changed
+- [#430] Extend the docs of the v2 to v3 migration
+
+### Added
+- [#428] Migrate the status of dogu CRs on migration from dogu API version v2 to v3
+- [#428] Improve migration between v2 and v3beta1 view of dogu CRs
+- [#433] Report the descriptor of the installed version of a v3 dogu as JSON in `status.descriptor`
+
+### Changed
+- [#433] upgrade to Helm v4
+
+### Fixed
+- [#428] Fixed some Ready reasons, which were not always as intended
+
+## [v3.40.1] - 2026-12-09
+### Fixed
+- [#429] Accept unbound PVCs at the desired size, e.g. restored PVCs that wait for their workload, instead of blocking the dogu installation
+### Added
+- [#424] Add documentation about debugging V3 dogus 
+
+## [v3.40.0] - 2026-12-04
+### Added
+- [#411] Detect and validate dogu v3 upgrades
+- [#416] Scale down the workloads of a v3 dogu before the upgrade
+- [#416] Suspend the HelmRelease of a v3 dogu while its upgrade is prepared
+- [#420] Apply dogu v3 upgrade config: the value `upgrade` tells the chart to run its upgrade migration
+- [#422] Operation docs for dogu v3 upgrades
+
+### Fixed
+- [#420] Wait until the OCIRepository of a v3 dogu has processed its current generation instead of logging reconciler errors after a version change
+- [#420] Set the condition `Suspended` of v3 dogus to unknown when the operator shuts down, like all other conditions
+
+## [v3.39.2] - 2026-11-27
+### Fixed
+- [#412] Migrate v2 dogus without a volume to v3
+
+## [v3.39.1] - 2026-11-19
+### Added
+- [#402] Operations documentation for installing, configuring, stopping and restarting v3 dogus
+- [#404] Operations documentation for migrating v2 dogus to v3
+
+### Fixed
+- [#408] Omit trailing CR/LF from upgrade script log lines to avoid visible line-ending escapes.
+- [#408] Include stdout and stderr of Dogu V2 pre- and post-upgrade scripts in the operator logs, including output before a script failure.
+- [#408] Exempt upgrade-script output from log sampling and finish active output writes before returning from a canceled exec.
+
+## [v3.39.0] - 2026-11-11
+### Fixed
+- Clear the stopped status of a v3 dogu as soon as its HelmRelease is resumed, so that the dogu is reachable again after a restart.
+
+## [v3.38.0] - 2026-11-10
+
+### Changed
+- [#387] updated exporter-sidecar to registry.cloudogu.com/k8s/rsync-sidecar:1.1.2
+
+## [v3.37.0] - 2026-11-10
+### Added
+- [#391] Run the migration jobs of a v3 dogu chart during the migration from v2 and delete the v2 volume afterward
+- [#359] Reject v3 dogu changes that shrink a volume or change its storage class (`Valid=False`).
+- [#359] Enable V3 dogus to increase the volume size of their pvcs.
+- [#359] Grow volumes of v3 dogus online by default; Helm value `offlineVolumeExpansion` enables the offline flow for storage that only expands unmounted volumes.
+
+### Added
+- [#393] Dev mode for v3 dogus: install a dogu from the dev chart in the annotation `k8s.cloudogu.com/dev-chart-url` instead of the dogu registry.
+- [#388] Ensure dogu labels on all associated volumes of V3-Dogus
+
+### Security
+- [#397] Fix GO-CVEs: GO-2026-6865, GO-2026-6860, GO-2026-6866
 
 ## [v3.36.0] - 2026-11-06
 ### Removed

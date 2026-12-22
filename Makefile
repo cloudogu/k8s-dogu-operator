@@ -1,9 +1,9 @@
 # Set these to the desired values
 ARTIFACT_ID=k8s-dogu-operator
-VERSION=3.36.0
+VERSION=3.40.1
 
 IMAGE=cloudogu/${ARTIFACT_ID}:${VERSION}
-GOTAG=1.27.3
+GOTAG=1.27.5
 LINT_VERSION=v2.13.2
 MAKEFILES_VERSION=11.1.2
 

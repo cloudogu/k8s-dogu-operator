@@ -9,7 +9,7 @@ import (
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/logging"
 	"gopkg.in/yaml.v3"
-	"helm.sh/helm/v3/pkg/strvals"
+	"helm.sh/helm/v4/pkg/strvals"
 	coreV1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -19,6 +19,12 @@ const (
 	globalConfigName     = "global-config"
 	globalConfigFileName = "config.yaml"
 )
+
+// MigrationJobKey is the values key a chart declares to ship migration jobs for a v2 to v3 migration.
+const MigrationJobKey = "migrationJob"
+
+// UpgradeKey is the values key the operator sets to tell a chart whether to run its upgrade migration and between which versions.
+const UpgradeKey = "upgrade"
 
 type Mapping struct {
 	Path    string            `yaml:"path"`

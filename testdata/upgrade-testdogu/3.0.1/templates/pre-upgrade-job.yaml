@@ -1,0 +1,55 @@
+{{- /*
+The pre-upgrade hook is the upgrade migration of the mandatory upgrade to this version, so it runs only while the dogu
+operator sets upgrade.isMigration. Once the upgrade is deployed, the operator resets the value, which is another helm
+upgrade; guarding the hook with isMigration keeps it from running again then, and from running for a simple upgrade.
+upgradeTest lets the hook fail or exceed the helmTimeout of the upgrade.
+*/}}
+{{- if .Values.upgrade.isMigration }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-pre-upgrade
+  labels:
+    k8s.cloudogu.com/dogu.name: {{ .Chart.Name }}
+  annotations:
+    helm.sh/hook: pre-upgrade
+    helm.sh/hook-weight: "1"
+    # Keep the job after it succeeded, so its log shows that the hook ran exactly once.
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        k8s.cloudogu.com/dogu.name: {{ .Chart.Name }}
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: pre-upgrade
+          image: {{ .Values.images.busybox }}
+          command:
+            - sh
+            - -c
+            - |
+              echo 'pre-upgrade from {{ .Values.upgrade.from }} to {{ .Values.upgrade.to }}'
+              sleep {{ int .Values.upgradeTest.preUpgradeHookSeconds }}
+              {{- if .Values.upgradeTest.failPreUpgradeHook }}
+              echo 'pre-upgrade fails on purpose' >&2
+              exit 1
+              {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 16Mi
+{{- end }}

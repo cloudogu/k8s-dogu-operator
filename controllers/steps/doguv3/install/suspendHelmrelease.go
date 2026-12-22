@@ -2,14 +2,12 @@ package install
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	doguv3 "github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
 	stepsv3 "github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/logging"
 	flux "github.com/fluxcd/helm-controller/api/v2"
-	v1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -18,28 +16,51 @@ import (
 
 const (
 	messageNotSuspended         = "HelmRelease reconciliation is enabled"
-	messagePVCResizeInProgress  = "HelmRelease reconciliation is suspended while a PVC resize is in progress"
 	messageDoguStopped          = "HelmRelease reconciliation is suspended because the Dogu is stopped"
 	messageReconciliationPaused = "HelmRelease reconciliation is suspended because spec.pauseReconciliation is set"
 )
 
 // SuspendHelmReleaseStep ensures the HelmRelease is suspended under certain conditions.
+// A stopped or paused dogu always suspends the HelmRelease; further reasons are configured as predicates.
 type SuspendHelmReleaseStep struct {
 	k8sClient     K8sClient
 	eventRecorder EventRecorder
-	chartService  chartService
-	assembler     valueAssembler
-	resizeChecker ResizeChecker
+	predicates    []suspendPredicate
+	// conditionOnSuspendOnly leaves the Suspended condition untouched unless the step suspends the HelmRelease.
+	conditionOnSuspendOnly bool
 }
 
-func NewSuspendHelmReleaseStep(k8sClient K8sClient, chartService chartService, assembler valueAssembler, resizeChecker ResizeChecker, recorder EventRecorder) *SuspendHelmReleaseStep {
-	return &SuspendHelmReleaseStep{
+// SuspendHelmReleaseOption configures a SuspendHelmReleaseStep.
+type SuspendHelmReleaseOption func(*SuspendHelmReleaseStep)
+
+// WithSuspendPredicates adds reasons to suspend the HelmRelease. They are asked in the given order after
+// the stopped and paused checks, and the first one deciding to suspend determines the reason.
+func WithSuspendPredicates(predicates ...suspendPredicate) SuspendHelmReleaseOption {
+	return func(step *SuspendHelmReleaseStep) {
+		step.predicates = append(step.predicates, predicates...)
+	}
+}
+
+// WithConditionOnSuspendOnly lets the step write the Suspended condition only when it suspends the HelmRelease.
+// Without a reason to suspend, it leaves the condition to a later instance of the step,
+// so two instances in one use-case do not overwrite each other's condition on every reconcile.
+func WithConditionOnSuspendOnly() SuspendHelmReleaseOption {
+	return func(step *SuspendHelmReleaseStep) {
+		step.conditionOnSuspendOnly = true
+	}
+}
+
+func NewSuspendHelmReleaseStep(k8sClient K8sClient, recorder EventRecorder, opts ...SuspendHelmReleaseOption) *SuspendHelmReleaseStep {
+	step := &SuspendHelmReleaseStep{
 		k8sClient:     k8sClient,
 		eventRecorder: recorder,
-		chartService:  chartService,
-		assembler:     assembler,
-		resizeChecker: resizeChecker,
 	}
+
+	for _, opt := range opts {
+		opt(step)
+	}
+
+	return step
 }
 
 type desiredState struct {
@@ -61,13 +82,17 @@ func (shr *SuspendHelmReleaseStep) Run(ctx context.Context, doguResource *doguv3
 
 	targetState, err := shr.expectedState(ctx, doguResource)
 	if err != nil {
-		return stepsv3.RequeueWithError(err, doguv3.ReasonReconciliationPaused)
+		return stepsv3.RequeueWithError(err, doguv3.ReasonInstalling)
 	}
 
 	return shr.suspendOrRelease(ctx, doguResource, helmRelease, targetState)
 }
 
 func (shr *SuspendHelmReleaseStep) suspendOrRelease(ctx context.Context, doguResource *doguv3.Dogu, helmRelease *flux.HelmRelease, targetState desiredState) stepsv3.StepResult {
+	if shr.conditionOnSuspendOnly && !targetState.suspendHelmRelease {
+		return stepsv3.Continue()
+	}
+
 	err := shr.setSuspendValueOfHelmRelease(ctx, helmRelease, targetState.suspendHelmRelease)
 	if err != nil {
 		return stepsv3.RequeueWithError(err, doguv3.ReasonReconciliationPaused)
@@ -108,36 +133,19 @@ func (shr *SuspendHelmReleaseStep) expectedState(ctx context.Context, doguResour
 		}, nil
 	}
 
-	//Get the details required to check for pvc
-	combinedValues, err := combineValues(ctx, doguResource, shr.chartService, shr.assembler)
-	if err != nil {
-		return desiredState{}, err
-	}
+	for _, predicate := range shr.predicates {
+		decision, err := predicate.ShouldSuspend(ctx, doguResource)
+		if err != nil {
+			return desiredState{}, fmt.Errorf("failed to decide on suspending HelmRelease: %w", err)
+		}
 
-	return shr.checkForPVCResize(ctx, doguResource, combinedValues)
-}
-
-func (shr *SuspendHelmReleaseStep) checkForPVCResize(ctx context.Context, doguResource *doguv3.Dogu, values *v1.JSON) (desiredState, error) {
-
-	chartValues := map[string]any{}
-	if err := json.Unmarshal(values.Raw, &chartValues); err != nil {
-		return desiredState{}, fmt.Errorf("failed to decode assembled chart values for PVC resize check: %w", err)
-	}
-	renderedObjects, err := shr.chartService.Render(ctx, doguResource, chartValues)
-	if err != nil {
-		return desiredState{}, fmt.Errorf("failed to render chart for PVC resize check: %w", err)
-	}
-
-	checkResult, err := shr.resizeChecker.Check(ctx, doguResource.GetNamespace(), renderedObjects)
-	if err != nil {
-		return desiredState{}, fmt.Errorf("failed to check PVC resize requirements: %w", err)
-	}
-	if len(checkResult.ResizeRequests) > 0 {
-		return desiredState{
-			suspendHelmRelease: true,
-			reason:             doguv3.ReasonPVCResizeInProgress,
-			message:            messagePVCResizeInProgress,
-		}, nil
+		if decision.Suspend {
+			return desiredState{
+				suspendHelmRelease: true,
+				reason:             decision.Reason,
+				message:            decision.Message,
+			}, nil
+		}
 	}
 
 	return desiredState{

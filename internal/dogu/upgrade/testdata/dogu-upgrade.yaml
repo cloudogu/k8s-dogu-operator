@@ -1,0 +1,12 @@
+upgrades:
+  # Upgrades within the path are allowed without migration.
+  - from: ">=1.0.0 <=1.7.0"
+    to: "1.8.0"
+  # Upgrade includes a migration.
+  - from: ">=1.8.0 <2.0.0"
+    to: "2.0.0"
+    isMigration: true
+    helmTimeout: 15m
+    scaleSelectors:
+    - matchLabels:
+        dogu.name: nexus

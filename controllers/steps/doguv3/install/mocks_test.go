@@ -11,12 +11,20 @@ import (
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
 	doguv30 "github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/pvc"
+	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/suspension"
+	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/upgrade"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/values"
+	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/workloads"
+	"github.com/cloudogu/k8s-dogu-operator/v3/internal/flux"
+	"github.com/fluxcd/helm-controller/api/v2"
 	mock "github.com/stretchr/testify/mock"
+	release "helm.sh/helm/v4/pkg/release/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -57,23 +65,23 @@ func (_m *MockDoguRegistryReader) EXPECT() *MockDoguRegistryReader_Expecter {
 }
 
 // Get provides a mock function for the type MockDoguRegistryReader
-func (_mock *MockDoguRegistryReader) Get(ctx context.Context, doguIdentifier doguv3.Identifier) (*doguv3.Dogu, error) {
+func (_mock *MockDoguRegistryReader) Get(ctx context.Context, doguIdentifier doguv3.Identifier) (*doguv3.Descriptor, error) {
 	ret := _mock.Called(ctx, doguIdentifier)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Get")
 	}
 
-	var r0 *doguv3.Dogu
+	var r0 *doguv3.Descriptor
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, doguv3.Identifier) (*doguv3.Dogu, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, doguv3.Identifier) (*doguv3.Descriptor, error)); ok {
 		return returnFunc(ctx, doguIdentifier)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, doguv3.Identifier) *doguv3.Dogu); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, doguv3.Identifier) *doguv3.Descriptor); ok {
 		r0 = returnFunc(ctx, doguIdentifier)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*doguv3.Dogu)
+			r0 = ret.Get(0).(*doguv3.Descriptor)
 		}
 	}
 	if returnFunc, ok := ret.Get(1).(func(context.Context, doguv3.Identifier) error); ok {
@@ -114,12 +122,12 @@ func (_c *MockDoguRegistryReader_Get_Call) Run(run func(ctx context.Context, dog
 	return _c
 }
 
-func (_c *MockDoguRegistryReader_Get_Call) Return(dogu *doguv3.Dogu, err error) *MockDoguRegistryReader_Get_Call {
+func (_c *MockDoguRegistryReader_Get_Call) Return(dogu *doguv3.Descriptor, err error) *MockDoguRegistryReader_Get_Call {
 	_c.Call.Return(dogu, err)
 	return _c
 }
 
-func (_c *MockDoguRegistryReader_Get_Call) RunAndReturn(run func(ctx context.Context, doguIdentifier doguv3.Identifier) (*doguv3.Dogu, error)) *MockDoguRegistryReader_Get_Call {
+func (_c *MockDoguRegistryReader_Get_Call) RunAndReturn(run func(ctx context.Context, doguIdentifier doguv3.Identifier) (*doguv3.Descriptor, error)) *MockDoguRegistryReader_Get_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -158,80 +166,6 @@ type mockChartService_Expecter struct {
 
 func (_m *mockChartService) EXPECT() *mockChartService_Expecter {
 	return &mockChartService_Expecter{mock: &_m.Mock}
-}
-
-// DoguMetaValues provides a mock function for the type mockChartService
-func (_mock *mockChartService) DoguMetaValues(ctx context.Context, doguResource *v3beta1.Dogu) ([]byte, bool, error) {
-	ret := _mock.Called(ctx, doguResource)
-
-	if len(ret) == 0 {
-		panic("no return value specified for DoguMetaValues")
-	}
-
-	var r0 []byte
-	var r1 bool
-	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *v3beta1.Dogu) ([]byte, bool, error)); ok {
-		return returnFunc(ctx, doguResource)
-	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *v3beta1.Dogu) []byte); ok {
-		r0 = returnFunc(ctx, doguResource)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]byte)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, *v3beta1.Dogu) bool); ok {
-		r1 = returnFunc(ctx, doguResource)
-	} else {
-		r1 = ret.Get(1).(bool)
-	}
-	if returnFunc, ok := ret.Get(2).(func(context.Context, *v3beta1.Dogu) error); ok {
-		r2 = returnFunc(ctx, doguResource)
-	} else {
-		r2 = ret.Error(2)
-	}
-	return r0, r1, r2
-}
-
-// mockChartService_DoguMetaValues_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DoguMetaValues'
-type mockChartService_DoguMetaValues_Call struct {
-	*mock.Call
-}
-
-// DoguMetaValues is a helper method to define mock.On call
-//   - ctx context.Context
-//   - doguResource *v3beta1.Dogu
-func (_e *mockChartService_Expecter) DoguMetaValues(ctx any, doguResource any) *mockChartService_DoguMetaValues_Call {
-	return &mockChartService_DoguMetaValues_Call{Call: _e.mock.On("DoguMetaValues", ctx, doguResource)}
-}
-
-func (_c *mockChartService_DoguMetaValues_Call) Run(run func(ctx context.Context, doguResource *v3beta1.Dogu)) *mockChartService_DoguMetaValues_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 *v3beta1.Dogu
-		if args[1] != nil {
-			arg1 = args[1].(*v3beta1.Dogu)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *mockChartService_DoguMetaValues_Call) Return(bytes []byte, b bool, err error) *mockChartService_DoguMetaValues_Call {
-	_c.Call.Return(bytes, b, err)
-	return _c
-}
-
-func (_c *mockChartService_DoguMetaValues_Call) RunAndReturn(run func(ctx context.Context, doguResource *v3beta1.Dogu) ([]byte, bool, error)) *mockChartService_DoguMetaValues_Call {
-	_c.Call.Return(run)
-	return _c
 }
 
 // Render provides a mock function for the type mockChartService
@@ -308,80 +242,6 @@ func (_c *mockChartService_Render_Call) RunAndReturn(run func(ctx context.Contex
 	return _c
 }
 
-// RuntimePatchTemplate provides a mock function for the type mockChartService
-func (_mock *mockChartService) RuntimePatchTemplate(ctx context.Context, doguResource *v3beta1.Dogu) ([]byte, bool, error) {
-	ret := _mock.Called(ctx, doguResource)
-
-	if len(ret) == 0 {
-		panic("no return value specified for RuntimePatchTemplate")
-	}
-
-	var r0 []byte
-	var r1 bool
-	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *v3beta1.Dogu) ([]byte, bool, error)); ok {
-		return returnFunc(ctx, doguResource)
-	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *v3beta1.Dogu) []byte); ok {
-		r0 = returnFunc(ctx, doguResource)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]byte)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, *v3beta1.Dogu) bool); ok {
-		r1 = returnFunc(ctx, doguResource)
-	} else {
-		r1 = ret.Get(1).(bool)
-	}
-	if returnFunc, ok := ret.Get(2).(func(context.Context, *v3beta1.Dogu) error); ok {
-		r2 = returnFunc(ctx, doguResource)
-	} else {
-		r2 = ret.Error(2)
-	}
-	return r0, r1, r2
-}
-
-// mockChartService_RuntimePatchTemplate_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RuntimePatchTemplate'
-type mockChartService_RuntimePatchTemplate_Call struct {
-	*mock.Call
-}
-
-// RuntimePatchTemplate is a helper method to define mock.On call
-//   - ctx context.Context
-//   - doguResource *v3beta1.Dogu
-func (_e *mockChartService_Expecter) RuntimePatchTemplate(ctx any, doguResource any) *mockChartService_RuntimePatchTemplate_Call {
-	return &mockChartService_RuntimePatchTemplate_Call{Call: _e.mock.On("RuntimePatchTemplate", ctx, doguResource)}
-}
-
-func (_c *mockChartService_RuntimePatchTemplate_Call) Run(run func(ctx context.Context, doguResource *v3beta1.Dogu)) *mockChartService_RuntimePatchTemplate_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 *v3beta1.Dogu
-		if args[1] != nil {
-			arg1 = args[1].(*v3beta1.Dogu)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *mockChartService_RuntimePatchTemplate_Call) Return(bytes []byte, b bool, err error) *mockChartService_RuntimePatchTemplate_Call {
-	_c.Call.Return(bytes, b, err)
-	return _c
-}
-
-func (_c *mockChartService_RuntimePatchTemplate_Call) RunAndReturn(run func(ctx context.Context, doguResource *v3beta1.Dogu) ([]byte, bool, error)) *mockChartService_RuntimePatchTemplate_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // ValidateValues provides a mock function for the type mockChartService
 func (_mock *mockChartService) ValidateValues(ctx context.Context, doguResource *v3beta1.Dogu, values map[string]any) error {
 	ret := _mock.Called(ctx, doguResource, values)
@@ -445,17 +305,17 @@ func (_c *mockChartService_ValidateValues_Call) RunAndReturn(run func(ctx contex
 	return _c
 }
 
-// newMockValueAssembler creates a new instance of mockValueAssembler. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
+// newMockDescriptorSource creates a new instance of mockDescriptorSource. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
 // The first argument is typically a *testing.T value.
-func newMockValueAssembler(t interface {
+func newMockDescriptorSource(t interface {
 	mock.TestingT
 	Cleanup(func())
-}) *mockValueAssembler {
+}) *mockDescriptorSource {
 	if helper, ok := t.(interface{ Helper() }); ok {
 		helper.Helper()
 	}
 
-	mock := &mockValueAssembler{}
+	mock := &mockDescriptorSource{}
 	mock.Mock.Test(t)
 
 	t.Cleanup(func() {
@@ -468,62 +328,60 @@ func newMockValueAssembler(t interface {
 	return mock
 }
 
-// mockValueAssembler is an autogenerated mock type for the valueAssembler type
-type mockValueAssembler struct {
+// mockDescriptorSource is an autogenerated mock type for the descriptorSource type
+type mockDescriptorSource struct {
 	mock.Mock
 }
 
-type mockValueAssembler_Expecter struct {
+type mockDescriptorSource_Expecter struct {
 	mock *mock.Mock
 }
 
-func (_m *mockValueAssembler) EXPECT() *mockValueAssembler_Expecter {
-	return &mockValueAssembler_Expecter{mock: &_m.Mock}
+func (_m *mockDescriptorSource) EXPECT() *mockDescriptorSource_Expecter {
+	return &mockDescriptorSource_Expecter{mock: &_m.Mock}
 }
 
-// Assemble provides a mock function for the type mockValueAssembler
-func (_mock *mockValueAssembler) Assemble(ctx context.Context, cr *v3beta1.Dogu, valuesMeta []byte, runtimePatchTemplate []byte) (values.Values, error) {
-	ret := _mock.Called(ctx, cr, valuesMeta, runtimePatchTemplate)
+// Descriptor provides a mock function for the type mockDescriptorSource
+func (_mock *mockDescriptorSource) Descriptor(ctx context.Context, doguResource *v3beta1.Dogu) (*doguv3.Descriptor, error) {
+	ret := _mock.Called(ctx, doguResource)
 
 	if len(ret) == 0 {
-		panic("no return value specified for Assemble")
+		panic("no return value specified for Descriptor")
 	}
 
-	var r0 values.Values
+	var r0 *doguv3.Descriptor
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *v3beta1.Dogu, []byte, []byte) (values.Values, error)); ok {
-		return returnFunc(ctx, cr, valuesMeta, runtimePatchTemplate)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *v3beta1.Dogu) (*doguv3.Descriptor, error)); ok {
+		return returnFunc(ctx, doguResource)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *v3beta1.Dogu, []byte, []byte) values.Values); ok {
-		r0 = returnFunc(ctx, cr, valuesMeta, runtimePatchTemplate)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *v3beta1.Dogu) *doguv3.Descriptor); ok {
+		r0 = returnFunc(ctx, doguResource)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(values.Values)
+			r0 = ret.Get(0).(*doguv3.Descriptor)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, *v3beta1.Dogu, []byte, []byte) error); ok {
-		r1 = returnFunc(ctx, cr, valuesMeta, runtimePatchTemplate)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *v3beta1.Dogu) error); ok {
+		r1 = returnFunc(ctx, doguResource)
 	} else {
 		r1 = ret.Error(1)
 	}
 	return r0, r1
 }
 
-// mockValueAssembler_Assemble_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Assemble'
-type mockValueAssembler_Assemble_Call struct {
+// mockDescriptorSource_Descriptor_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Descriptor'
+type mockDescriptorSource_Descriptor_Call struct {
 	*mock.Call
 }
 
-// Assemble is a helper method to define mock.On call
+// Descriptor is a helper method to define mock.On call
 //   - ctx context.Context
-//   - cr *v3beta1.Dogu
-//   - valuesMeta []byte
-//   - runtimePatchTemplate []byte
-func (_e *mockValueAssembler_Expecter) Assemble(ctx any, cr any, valuesMeta any, runtimePatchTemplate any) *mockValueAssembler_Assemble_Call {
-	return &mockValueAssembler_Assemble_Call{Call: _e.mock.On("Assemble", ctx, cr, valuesMeta, runtimePatchTemplate)}
+//   - doguResource *v3beta1.Dogu
+func (_e *mockDescriptorSource_Expecter) Descriptor(ctx any, doguResource any) *mockDescriptorSource_Descriptor_Call {
+	return &mockDescriptorSource_Descriptor_Call{Call: _e.mock.On("Descriptor", ctx, doguResource)}
 }
 
-func (_c *mockValueAssembler_Assemble_Call) Run(run func(ctx context.Context, cr *v3beta1.Dogu, valuesMeta []byte, runtimePatchTemplate []byte)) *mockValueAssembler_Assemble_Call {
+func (_c *mockDescriptorSource_Descriptor_Call) Run(run func(ctx context.Context, doguResource *v3beta1.Dogu)) *mockDescriptorSource_Descriptor_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -533,30 +391,228 @@ func (_c *mockValueAssembler_Assemble_Call) Run(run func(ctx context.Context, cr
 		if args[1] != nil {
 			arg1 = args[1].(*v3beta1.Dogu)
 		}
-		var arg2 []byte
-		if args[2] != nil {
-			arg2 = args[2].([]byte)
-		}
-		var arg3 []byte
-		if args[3] != nil {
-			arg3 = args[3].([]byte)
-		}
 		run(
 			arg0,
 			arg1,
-			arg2,
-			arg3,
 		)
 	})
 	return _c
 }
 
-func (_c *mockValueAssembler_Assemble_Call) Return(values1 values.Values, err error) *mockValueAssembler_Assemble_Call {
+func (_c *mockDescriptorSource_Descriptor_Call) Return(dogu *doguv3.Descriptor, err error) *mockDescriptorSource_Descriptor_Call {
+	_c.Call.Return(dogu, err)
+	return _c
+}
+
+func (_c *mockDescriptorSource_Descriptor_Call) RunAndReturn(run func(ctx context.Context, doguResource *v3beta1.Dogu) (*doguv3.Descriptor, error)) *mockDescriptorSource_Descriptor_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// newMockValuesResolver creates a new instance of mockValuesResolver. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
+// The first argument is typically a *testing.T value.
+func newMockValuesResolver(t interface {
+	mock.TestingT
+	Cleanup(func())
+}) *mockValuesResolver {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
+	mock := &mockValuesResolver{}
+	mock.Mock.Test(t)
+
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
+
+	return mock
+}
+
+// mockValuesResolver is an autogenerated mock type for the valuesResolver type
+type mockValuesResolver struct {
+	mock.Mock
+}
+
+type mockValuesResolver_Expecter struct {
+	mock *mock.Mock
+}
+
+func (_m *mockValuesResolver) EXPECT() *mockValuesResolver_Expecter {
+	return &mockValuesResolver_Expecter{mock: &_m.Mock}
+}
+
+// Resolve provides a mock function for the type mockValuesResolver
+func (_mock *mockValuesResolver) Resolve(ctx context.Context, dogu *v3beta1.Dogu) (values.Values, error) {
+	ret := _mock.Called(ctx, dogu)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Resolve")
+	}
+
+	var r0 values.Values
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *v3beta1.Dogu) (values.Values, error)); ok {
+		return returnFunc(ctx, dogu)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *v3beta1.Dogu) values.Values); ok {
+		r0 = returnFunc(ctx, dogu)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(values.Values)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *v3beta1.Dogu) error); ok {
+		r1 = returnFunc(ctx, dogu)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// mockValuesResolver_Resolve_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Resolve'
+type mockValuesResolver_Resolve_Call struct {
+	*mock.Call
+}
+
+// Resolve is a helper method to define mock.On call
+//   - ctx context.Context
+//   - dogu *v3beta1.Dogu
+func (_e *mockValuesResolver_Expecter) Resolve(ctx any, dogu any) *mockValuesResolver_Resolve_Call {
+	return &mockValuesResolver_Resolve_Call{Call: _e.mock.On("Resolve", ctx, dogu)}
+}
+
+func (_c *mockValuesResolver_Resolve_Call) Run(run func(ctx context.Context, dogu *v3beta1.Dogu)) *mockValuesResolver_Resolve_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *v3beta1.Dogu
+		if args[1] != nil {
+			arg1 = args[1].(*v3beta1.Dogu)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *mockValuesResolver_Resolve_Call) Return(values1 values.Values, err error) *mockValuesResolver_Resolve_Call {
 	_c.Call.Return(values1, err)
 	return _c
 }
 
-func (_c *mockValueAssembler_Assemble_Call) RunAndReturn(run func(ctx context.Context, cr *v3beta1.Dogu, valuesMeta []byte, runtimePatchTemplate []byte) (values.Values, error)) *mockValueAssembler_Assemble_Call {
+func (_c *mockValuesResolver_Resolve_Call) RunAndReturn(run func(ctx context.Context, dogu *v3beta1.Dogu) (values.Values, error)) *mockValuesResolver_Resolve_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// newMockDoguRenderer creates a new instance of mockDoguRenderer. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
+// The first argument is typically a *testing.T value.
+func newMockDoguRenderer(t interface {
+	mock.TestingT
+	Cleanup(func())
+}) *mockDoguRenderer {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
+	mock := &mockDoguRenderer{}
+	mock.Mock.Test(t)
+
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
+
+	return mock
+}
+
+// mockDoguRenderer is an autogenerated mock type for the doguRenderer type
+type mockDoguRenderer struct {
+	mock.Mock
+}
+
+type mockDoguRenderer_Expecter struct {
+	mock *mock.Mock
+}
+
+func (_m *mockDoguRenderer) EXPECT() *mockDoguRenderer_Expecter {
+	return &mockDoguRenderer_Expecter{mock: &_m.Mock}
+}
+
+// Render provides a mock function for the type mockDoguRenderer
+func (_mock *mockDoguRenderer) Render(ctx context.Context, dogu *v3beta1.Dogu) ([]*unstructured.Unstructured, error) {
+	ret := _mock.Called(ctx, dogu)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Render")
+	}
+
+	var r0 []*unstructured.Unstructured
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *v3beta1.Dogu) ([]*unstructured.Unstructured, error)); ok {
+		return returnFunc(ctx, dogu)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *v3beta1.Dogu) []*unstructured.Unstructured); ok {
+		r0 = returnFunc(ctx, dogu)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*unstructured.Unstructured)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *v3beta1.Dogu) error); ok {
+		r1 = returnFunc(ctx, dogu)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// mockDoguRenderer_Render_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Render'
+type mockDoguRenderer_Render_Call struct {
+	*mock.Call
+}
+
+// Render is a helper method to define mock.On call
+//   - ctx context.Context
+//   - dogu *v3beta1.Dogu
+func (_e *mockDoguRenderer_Expecter) Render(ctx any, dogu any) *mockDoguRenderer_Render_Call {
+	return &mockDoguRenderer_Render_Call{Call: _e.mock.On("Render", ctx, dogu)}
+}
+
+func (_c *mockDoguRenderer_Render_Call) Run(run func(ctx context.Context, dogu *v3beta1.Dogu)) *mockDoguRenderer_Render_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *v3beta1.Dogu
+		if args[1] != nil {
+			arg1 = args[1].(*v3beta1.Dogu)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *mockDoguRenderer_Render_Call) Return(unstructureds []*unstructured.Unstructured, err error) *mockDoguRenderer_Render_Call {
+	_c.Call.Return(unstructureds, err)
+	return _c
+}
+
+func (_c *mockDoguRenderer_Render_Call) RunAndReturn(run func(ctx context.Context, dogu *v3beta1.Dogu) ([]*unstructured.Unstructured, error)) *mockDoguRenderer_Render_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -665,6 +721,1345 @@ func (_c *MockResizeChecker_Check_Call) Return(checkResult pvc.CheckResult, err 
 }
 
 func (_c *MockResizeChecker_Check_Call) RunAndReturn(run func(ctx context.Context, targetNamespace string, renderedObjects []*unstructured.Unstructured) (pvc.CheckResult, error)) *MockResizeChecker_Check_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// NewMockVolumeDiscovery creates a new instance of MockVolumeDiscovery. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
+// The first argument is typically a *testing.T value.
+func NewMockVolumeDiscovery(t interface {
+	mock.TestingT
+	Cleanup(func())
+}) *MockVolumeDiscovery {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
+	mock := &MockVolumeDiscovery{}
+	mock.Mock.Test(t)
+
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
+
+	return mock
+}
+
+// MockVolumeDiscovery is an autogenerated mock type for the VolumeDiscovery type
+type MockVolumeDiscovery struct {
+	mock.Mock
+}
+
+type MockVolumeDiscovery_Expecter struct {
+	mock *mock.Mock
+}
+
+func (_m *MockVolumeDiscovery) EXPECT() *MockVolumeDiscovery_Expecter {
+	return &MockVolumeDiscovery_Expecter{mock: &_m.Mock}
+}
+
+// Volumes provides a mock function for the type MockVolumeDiscovery
+func (_mock *MockVolumeDiscovery) Volumes(ctx context.Context, namespace string, workloads1 workloads.Workloads) ([]pvc.Volume, error) {
+	ret := _mock.Called(ctx, namespace, workloads1)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Volumes")
+	}
+
+	var r0 []pvc.Volume
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, workloads.Workloads) ([]pvc.Volume, error)); ok {
+		return returnFunc(ctx, namespace, workloads1)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, workloads.Workloads) []pvc.Volume); ok {
+		r0 = returnFunc(ctx, namespace, workloads1)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]pvc.Volume)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, workloads.Workloads) error); ok {
+		r1 = returnFunc(ctx, namespace, workloads1)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockVolumeDiscovery_Volumes_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Volumes'
+type MockVolumeDiscovery_Volumes_Call struct {
+	*mock.Call
+}
+
+// Volumes is a helper method to define mock.On call
+//   - ctx context.Context
+//   - namespace string
+//   - workloads1 workloads.Workloads
+func (_e *MockVolumeDiscovery_Expecter) Volumes(ctx any, namespace any, workloads1 any) *MockVolumeDiscovery_Volumes_Call {
+	return &MockVolumeDiscovery_Volumes_Call{Call: _e.mock.On("Volumes", ctx, namespace, workloads1)}
+}
+
+func (_c *MockVolumeDiscovery_Volumes_Call) Run(run func(ctx context.Context, namespace string, workloads1 workloads.Workloads)) *MockVolumeDiscovery_Volumes_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 workloads.Workloads
+		if args[2] != nil {
+			arg2 = args[2].(workloads.Workloads)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockVolumeDiscovery_Volumes_Call) Return(volumes []pvc.Volume, err error) *MockVolumeDiscovery_Volumes_Call {
+	_c.Call.Return(volumes, err)
+	return _c
+}
+
+func (_c *MockVolumeDiscovery_Volumes_Call) RunAndReturn(run func(ctx context.Context, namespace string, workloads1 workloads.Workloads) ([]pvc.Volume, error)) *MockVolumeDiscovery_Volumes_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Workloads provides a mock function for the type MockVolumeDiscovery
+func (_mock *MockVolumeDiscovery) Workloads(ctx context.Context, namespace string, doguName string) (workloads.Workloads, error) {
+	ret := _mock.Called(ctx, namespace, doguName)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Workloads")
+	}
+
+	var r0 workloads.Workloads
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) (workloads.Workloads, error)); ok {
+		return returnFunc(ctx, namespace, doguName)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) workloads.Workloads); ok {
+		r0 = returnFunc(ctx, namespace, doguName)
+	} else {
+		r0 = ret.Get(0).(workloads.Workloads)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, string) error); ok {
+		r1 = returnFunc(ctx, namespace, doguName)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockVolumeDiscovery_Workloads_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Workloads'
+type MockVolumeDiscovery_Workloads_Call struct {
+	*mock.Call
+}
+
+// Workloads is a helper method to define mock.On call
+//   - ctx context.Context
+//   - namespace string
+//   - doguName string
+func (_e *MockVolumeDiscovery_Expecter) Workloads(ctx any, namespace any, doguName any) *MockVolumeDiscovery_Workloads_Call {
+	return &MockVolumeDiscovery_Workloads_Call{Call: _e.mock.On("Workloads", ctx, namespace, doguName)}
+}
+
+func (_c *MockVolumeDiscovery_Workloads_Call) Run(run func(ctx context.Context, namespace string, doguName string)) *MockVolumeDiscovery_Workloads_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockVolumeDiscovery_Workloads_Call) Return(workloads1 workloads.Workloads, err error) *MockVolumeDiscovery_Workloads_Call {
+	_c.Call.Return(workloads1, err)
+	return _c
+}
+
+func (_c *MockVolumeDiscovery_Workloads_Call) RunAndReturn(run func(ctx context.Context, namespace string, doguName string) (workloads.Workloads, error)) *MockVolumeDiscovery_Workloads_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// newMockReleaseModifier creates a new instance of mockReleaseModifier. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
+// The first argument is typically a *testing.T value.
+func newMockReleaseModifier(t interface {
+	mock.TestingT
+	Cleanup(func())
+}) *mockReleaseModifier {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
+	mock := &mockReleaseModifier{}
+	mock.Mock.Test(t)
+
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
+
+	return mock
+}
+
+// mockReleaseModifier is an autogenerated mock type for the releaseModifier type
+type mockReleaseModifier struct {
+	mock.Mock
+}
+
+type mockReleaseModifier_Expecter struct {
+	mock *mock.Mock
+}
+
+func (_m *mockReleaseModifier) EXPECT() *mockReleaseModifier_Expecter {
+	return &mockReleaseModifier_Expecter{mock: &_m.Mock}
+}
+
+// Modify provides a mock function for the type mockReleaseModifier
+func (_mock *mockReleaseModifier) Modify(ctx context.Context, doguResource *v3beta1.Dogu, release *v2.HelmRelease) error {
+	ret := _mock.Called(ctx, doguResource, release)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Modify")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *v3beta1.Dogu, *v2.HelmRelease) error); ok {
+		r0 = returnFunc(ctx, doguResource, release)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// mockReleaseModifier_Modify_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Modify'
+type mockReleaseModifier_Modify_Call struct {
+	*mock.Call
+}
+
+// Modify is a helper method to define mock.On call
+//   - ctx context.Context
+//   - doguResource *v3beta1.Dogu
+//   - release *v2.HelmRelease
+func (_e *mockReleaseModifier_Expecter) Modify(ctx any, doguResource any, release any) *mockReleaseModifier_Modify_Call {
+	return &mockReleaseModifier_Modify_Call{Call: _e.mock.On("Modify", ctx, doguResource, release)}
+}
+
+func (_c *mockReleaseModifier_Modify_Call) Run(run func(ctx context.Context, doguResource *v3beta1.Dogu, release *v2.HelmRelease)) *mockReleaseModifier_Modify_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *v3beta1.Dogu
+		if args[1] != nil {
+			arg1 = args[1].(*v3beta1.Dogu)
+		}
+		var arg2 *v2.HelmRelease
+		if args[2] != nil {
+			arg2 = args[2].(*v2.HelmRelease)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *mockReleaseModifier_Modify_Call) Return(err error) *mockReleaseModifier_Modify_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *mockReleaseModifier_Modify_Call) RunAndReturn(run func(ctx context.Context, doguResource *v3beta1.Dogu, release *v2.HelmRelease) error) *mockReleaseModifier_Modify_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// newMockSuspendPredicate creates a new instance of mockSuspendPredicate. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
+// The first argument is typically a *testing.T value.
+func newMockSuspendPredicate(t interface {
+	mock.TestingT
+	Cleanup(func())
+}) *mockSuspendPredicate {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
+	mock := &mockSuspendPredicate{}
+	mock.Mock.Test(t)
+
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
+
+	return mock
+}
+
+// mockSuspendPredicate is an autogenerated mock type for the suspendPredicate type
+type mockSuspendPredicate struct {
+	mock.Mock
+}
+
+type mockSuspendPredicate_Expecter struct {
+	mock *mock.Mock
+}
+
+func (_m *mockSuspendPredicate) EXPECT() *mockSuspendPredicate_Expecter {
+	return &mockSuspendPredicate_Expecter{mock: &_m.Mock}
+}
+
+// ShouldSuspend provides a mock function for the type mockSuspendPredicate
+func (_mock *mockSuspendPredicate) ShouldSuspend(ctx context.Context, doguResource *v3beta1.Dogu) (suspension.Decision, error) {
+	ret := _mock.Called(ctx, doguResource)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ShouldSuspend")
+	}
+
+	var r0 suspension.Decision
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *v3beta1.Dogu) (suspension.Decision, error)); ok {
+		return returnFunc(ctx, doguResource)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *v3beta1.Dogu) suspension.Decision); ok {
+		r0 = returnFunc(ctx, doguResource)
+	} else {
+		r0 = ret.Get(0).(suspension.Decision)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *v3beta1.Dogu) error); ok {
+		r1 = returnFunc(ctx, doguResource)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// mockSuspendPredicate_ShouldSuspend_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ShouldSuspend'
+type mockSuspendPredicate_ShouldSuspend_Call struct {
+	*mock.Call
+}
+
+// ShouldSuspend is a helper method to define mock.On call
+//   - ctx context.Context
+//   - doguResource *v3beta1.Dogu
+func (_e *mockSuspendPredicate_Expecter) ShouldSuspend(ctx any, doguResource any) *mockSuspendPredicate_ShouldSuspend_Call {
+	return &mockSuspendPredicate_ShouldSuspend_Call{Call: _e.mock.On("ShouldSuspend", ctx, doguResource)}
+}
+
+func (_c *mockSuspendPredicate_ShouldSuspend_Call) Run(run func(ctx context.Context, doguResource *v3beta1.Dogu)) *mockSuspendPredicate_ShouldSuspend_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *v3beta1.Dogu
+		if args[1] != nil {
+			arg1 = args[1].(*v3beta1.Dogu)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *mockSuspendPredicate_ShouldSuspend_Call) Return(decision suspension.Decision, err error) *mockSuspendPredicate_ShouldSuspend_Call {
+	_c.Call.Return(decision, err)
+	return _c
+}
+
+func (_c *mockSuspendPredicate_ShouldSuspend_Call) RunAndReturn(run func(ctx context.Context, doguResource *v3beta1.Dogu) (suspension.Decision, error)) *mockSuspendPredicate_ShouldSuspend_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// NewMockResizePlanner creates a new instance of MockResizePlanner. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
+// The first argument is typically a *testing.T value.
+func NewMockResizePlanner(t interface {
+	mock.TestingT
+	Cleanup(func())
+}) *MockResizePlanner {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
+	mock := &MockResizePlanner{}
+	mock.Mock.Test(t)
+
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
+
+	return mock
+}
+
+// MockResizePlanner is an autogenerated mock type for the ResizePlanner type
+type MockResizePlanner struct {
+	mock.Mock
+}
+
+type MockResizePlanner_Expecter struct {
+	mock *mock.Mock
+}
+
+func (_m *MockResizePlanner) EXPECT() *MockResizePlanner_Expecter {
+	return &MockResizePlanner_Expecter{mock: &_m.Mock}
+}
+
+// Plan provides a mock function for the type MockResizePlanner
+func (_mock *MockResizePlanner) Plan(ctx context.Context, doguResource *v3beta1.Dogu) (pvc.ResizePlan, error) {
+	ret := _mock.Called(ctx, doguResource)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Plan")
+	}
+
+	var r0 pvc.ResizePlan
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *v3beta1.Dogu) (pvc.ResizePlan, error)); ok {
+		return returnFunc(ctx, doguResource)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *v3beta1.Dogu) pvc.ResizePlan); ok {
+		r0 = returnFunc(ctx, doguResource)
+	} else {
+		r0 = ret.Get(0).(pvc.ResizePlan)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *v3beta1.Dogu) error); ok {
+		r1 = returnFunc(ctx, doguResource)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockResizePlanner_Plan_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Plan'
+type MockResizePlanner_Plan_Call struct {
+	*mock.Call
+}
+
+// Plan is a helper method to define mock.On call
+//   - ctx context.Context
+//   - doguResource *v3beta1.Dogu
+func (_e *MockResizePlanner_Expecter) Plan(ctx any, doguResource any) *MockResizePlanner_Plan_Call {
+	return &MockResizePlanner_Plan_Call{Call: _e.mock.On("Plan", ctx, doguResource)}
+}
+
+func (_c *MockResizePlanner_Plan_Call) Run(run func(ctx context.Context, doguResource *v3beta1.Dogu)) *MockResizePlanner_Plan_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *v3beta1.Dogu
+		if args[1] != nil {
+			arg1 = args[1].(*v3beta1.Dogu)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockResizePlanner_Plan_Call) Return(resizePlan pvc.ResizePlan, err error) *MockResizePlanner_Plan_Call {
+	_c.Call.Return(resizePlan, err)
+	return _c
+}
+
+func (_c *MockResizePlanner_Plan_Call) RunAndReturn(run func(ctx context.Context, doguResource *v3beta1.Dogu) (pvc.ResizePlan, error)) *MockResizePlanner_Plan_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// NewMockVolumeGrower creates a new instance of MockVolumeGrower. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
+// The first argument is typically a *testing.T value.
+func NewMockVolumeGrower(t interface {
+	mock.TestingT
+	Cleanup(func())
+}) *MockVolumeGrower {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
+	mock := &MockVolumeGrower{}
+	mock.Mock.Test(t)
+
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
+
+	return mock
+}
+
+// MockVolumeGrower is an autogenerated mock type for the VolumeGrower type
+type MockVolumeGrower struct {
+	mock.Mock
+}
+
+type MockVolumeGrower_Expecter struct {
+	mock *mock.Mock
+}
+
+func (_m *MockVolumeGrower) EXPECT() *MockVolumeGrower_Expecter {
+	return &MockVolumeGrower_Expecter{mock: &_m.Mock}
+}
+
+// Grow provides a mock function for the type MockVolumeGrower
+func (_mock *MockVolumeGrower) Grow(ctx context.Context, requests []pvc.ResizeRequest) ([]pvc.GrownClaim, error) {
+	ret := _mock.Called(ctx, requests)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Grow")
+	}
+
+	var r0 []pvc.GrownClaim
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, []pvc.ResizeRequest) ([]pvc.GrownClaim, error)); ok {
+		return returnFunc(ctx, requests)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, []pvc.ResizeRequest) []pvc.GrownClaim); ok {
+		r0 = returnFunc(ctx, requests)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]pvc.GrownClaim)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, []pvc.ResizeRequest) error); ok {
+		r1 = returnFunc(ctx, requests)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockVolumeGrower_Grow_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Grow'
+type MockVolumeGrower_Grow_Call struct {
+	*mock.Call
+}
+
+// Grow is a helper method to define mock.On call
+//   - ctx context.Context
+//   - requests []pvc.ResizeRequest
+func (_e *MockVolumeGrower_Expecter) Grow(ctx any, requests any) *MockVolumeGrower_Grow_Call {
+	return &MockVolumeGrower_Grow_Call{Call: _e.mock.On("Grow", ctx, requests)}
+}
+
+func (_c *MockVolumeGrower_Grow_Call) Run(run func(ctx context.Context, requests []pvc.ResizeRequest)) *MockVolumeGrower_Grow_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 []pvc.ResizeRequest
+		if args[1] != nil {
+			arg1 = args[1].([]pvc.ResizeRequest)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockVolumeGrower_Grow_Call) Return(grownClaims []pvc.GrownClaim, err error) *MockVolumeGrower_Grow_Call {
+	_c.Call.Return(grownClaims, err)
+	return _c
+}
+
+func (_c *MockVolumeGrower_Grow_Call) RunAndReturn(run func(ctx context.Context, requests []pvc.ResizeRequest) ([]pvc.GrownClaim, error)) *MockVolumeGrower_Grow_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// NewMockWorkloadRemover creates a new instance of MockWorkloadRemover. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
+// The first argument is typically a *testing.T value.
+func NewMockWorkloadRemover(t interface {
+	mock.TestingT
+	Cleanup(func())
+}) *MockWorkloadRemover {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
+	mock := &MockWorkloadRemover{}
+	mock.Mock.Test(t)
+
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
+
+	return mock
+}
+
+// MockWorkloadRemover is an autogenerated mock type for the WorkloadRemover type
+type MockWorkloadRemover struct {
+	mock.Mock
+}
+
+type MockWorkloadRemover_Expecter struct {
+	mock *mock.Mock
+}
+
+func (_m *MockWorkloadRemover) EXPECT() *MockWorkloadRemover_Expecter {
+	return &MockWorkloadRemover_Expecter{mock: &_m.Mock}
+}
+
+// ReplaceStatefulSets provides a mock function for the type MockWorkloadRemover
+func (_mock *MockWorkloadRemover) ReplaceStatefulSets(ctx context.Context, workloads1 workloads.Workloads, outdatedStatefulSets []types.UID) ([]string, error) {
+	ret := _mock.Called(ctx, workloads1, outdatedStatefulSets)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ReplaceStatefulSets")
+	}
+
+	var r0 []string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, workloads.Workloads, []types.UID) ([]string, error)); ok {
+		return returnFunc(ctx, workloads1, outdatedStatefulSets)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, workloads.Workloads, []types.UID) []string); ok {
+		r0 = returnFunc(ctx, workloads1, outdatedStatefulSets)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, workloads.Workloads, []types.UID) error); ok {
+		r1 = returnFunc(ctx, workloads1, outdatedStatefulSets)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockWorkloadRemover_ReplaceStatefulSets_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ReplaceStatefulSets'
+type MockWorkloadRemover_ReplaceStatefulSets_Call struct {
+	*mock.Call
+}
+
+// ReplaceStatefulSets is a helper method to define mock.On call
+//   - ctx context.Context
+//   - workloads1 workloads.Workloads
+//   - outdatedStatefulSets []types.UID
+func (_e *MockWorkloadRemover_Expecter) ReplaceStatefulSets(ctx any, workloads1 any, outdatedStatefulSets any) *MockWorkloadRemover_ReplaceStatefulSets_Call {
+	return &MockWorkloadRemover_ReplaceStatefulSets_Call{Call: _e.mock.On("ReplaceStatefulSets", ctx, workloads1, outdatedStatefulSets)}
+}
+
+func (_c *MockWorkloadRemover_ReplaceStatefulSets_Call) Run(run func(ctx context.Context, workloads1 workloads.Workloads, outdatedStatefulSets []types.UID)) *MockWorkloadRemover_ReplaceStatefulSets_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 workloads.Workloads
+		if args[1] != nil {
+			arg1 = args[1].(workloads.Workloads)
+		}
+		var arg2 []types.UID
+		if args[2] != nil {
+			arg2 = args[2].([]types.UID)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockWorkloadRemover_ReplaceStatefulSets_Call) Return(strings []string, err error) *MockWorkloadRemover_ReplaceStatefulSets_Call {
+	_c.Call.Return(strings, err)
+	return _c
+}
+
+func (_c *MockWorkloadRemover_ReplaceStatefulSets_Call) RunAndReturn(run func(ctx context.Context, workloads1 workloads.Workloads, outdatedStatefulSets []types.UID) ([]string, error)) *MockWorkloadRemover_ReplaceStatefulSets_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Unmount provides a mock function for the type MockWorkloadRemover
+func (_mock *MockWorkloadRemover) Unmount(ctx context.Context, namespace string, workloads1 workloads.Workloads, volumes []pvc.Volume, claims []string) (workloads.UnmountResult, error) {
+	ret := _mock.Called(ctx, namespace, workloads1, volumes, claims)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Unmount")
+	}
+
+	var r0 workloads.UnmountResult
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, workloads.Workloads, []pvc.Volume, []string) (workloads.UnmountResult, error)); ok {
+		return returnFunc(ctx, namespace, workloads1, volumes, claims)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, workloads.Workloads, []pvc.Volume, []string) workloads.UnmountResult); ok {
+		r0 = returnFunc(ctx, namespace, workloads1, volumes, claims)
+	} else {
+		r0 = ret.Get(0).(workloads.UnmountResult)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, workloads.Workloads, []pvc.Volume, []string) error); ok {
+		r1 = returnFunc(ctx, namespace, workloads1, volumes, claims)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockWorkloadRemover_Unmount_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Unmount'
+type MockWorkloadRemover_Unmount_Call struct {
+	*mock.Call
+}
+
+// Unmount is a helper method to define mock.On call
+//   - ctx context.Context
+//   - namespace string
+//   - workloads1 workloads.Workloads
+//   - volumes []pvc.Volume
+//   - claims []string
+func (_e *MockWorkloadRemover_Expecter) Unmount(ctx any, namespace any, workloads1 any, volumes any, claims any) *MockWorkloadRemover_Unmount_Call {
+	return &MockWorkloadRemover_Unmount_Call{Call: _e.mock.On("Unmount", ctx, namespace, workloads1, volumes, claims)}
+}
+
+func (_c *MockWorkloadRemover_Unmount_Call) Run(run func(ctx context.Context, namespace string, workloads1 workloads.Workloads, volumes []pvc.Volume, claims []string)) *MockWorkloadRemover_Unmount_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 workloads.Workloads
+		if args[2] != nil {
+			arg2 = args[2].(workloads.Workloads)
+		}
+		var arg3 []pvc.Volume
+		if args[3] != nil {
+			arg3 = args[3].([]pvc.Volume)
+		}
+		var arg4 []string
+		if args[4] != nil {
+			arg4 = args[4].([]string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *MockWorkloadRemover_Unmount_Call) Return(unmountResult workloads.UnmountResult, err error) *MockWorkloadRemover_Unmount_Call {
+	_c.Call.Return(unmountResult, err)
+	return _c
+}
+
+func (_c *MockWorkloadRemover_Unmount_Call) RunAndReturn(run func(ctx context.Context, namespace string, workloads1 workloads.Workloads, volumes []pvc.Volume, claims []string) (workloads.UnmountResult, error)) *MockWorkloadRemover_Unmount_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// NewMockWorkloadScaler creates a new instance of MockWorkloadScaler. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
+// The first argument is typically a *testing.T value.
+func NewMockWorkloadScaler(t interface {
+	mock.TestingT
+	Cleanup(func())
+}) *MockWorkloadScaler {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
+	mock := &MockWorkloadScaler{}
+	mock.Mock.Test(t)
+
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
+
+	return mock
+}
+
+// MockWorkloadScaler is an autogenerated mock type for the WorkloadScaler type
+type MockWorkloadScaler struct {
+	mock.Mock
+}
+
+type MockWorkloadScaler_Expecter struct {
+	mock *mock.Mock
+}
+
+func (_m *MockWorkloadScaler) EXPECT() *MockWorkloadScaler_Expecter {
+	return &MockWorkloadScaler_Expecter{mock: &_m.Mock}
+}
+
+// ScaleDown provides a mock function for the type MockWorkloadScaler
+func (_mock *MockWorkloadScaler) ScaleDown(ctx context.Context, releaseKey client.ObjectKey, workloads1 workloads.Workloads) (workloads.ScaleState, error) {
+	ret := _mock.Called(ctx, releaseKey, workloads1)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ScaleDown")
+	}
+
+	var r0 workloads.ScaleState
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, client.ObjectKey, workloads.Workloads) (workloads.ScaleState, error)); ok {
+		return returnFunc(ctx, releaseKey, workloads1)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, client.ObjectKey, workloads.Workloads) workloads.ScaleState); ok {
+		r0 = returnFunc(ctx, releaseKey, workloads1)
+	} else {
+		r0 = ret.Get(0).(workloads.ScaleState)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, client.ObjectKey, workloads.Workloads) error); ok {
+		r1 = returnFunc(ctx, releaseKey, workloads1)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockWorkloadScaler_ScaleDown_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ScaleDown'
+type MockWorkloadScaler_ScaleDown_Call struct {
+	*mock.Call
+}
+
+// ScaleDown is a helper method to define mock.On call
+//   - ctx context.Context
+//   - releaseKey client.ObjectKey
+//   - workloads1 workloads.Workloads
+func (_e *MockWorkloadScaler_Expecter) ScaleDown(ctx any, releaseKey any, workloads1 any) *MockWorkloadScaler_ScaleDown_Call {
+	return &MockWorkloadScaler_ScaleDown_Call{Call: _e.mock.On("ScaleDown", ctx, releaseKey, workloads1)}
+}
+
+func (_c *MockWorkloadScaler_ScaleDown_Call) Run(run func(ctx context.Context, releaseKey client.ObjectKey, workloads1 workloads.Workloads)) *MockWorkloadScaler_ScaleDown_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 client.ObjectKey
+		if args[1] != nil {
+			arg1 = args[1].(client.ObjectKey)
+		}
+		var arg2 workloads.Workloads
+		if args[2] != nil {
+			arg2 = args[2].(workloads.Workloads)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockWorkloadScaler_ScaleDown_Call) Return(scaleState workloads.ScaleState, err error) *MockWorkloadScaler_ScaleDown_Call {
+	_c.Call.Return(scaleState, err)
+	return _c
+}
+
+func (_c *MockWorkloadScaler_ScaleDown_Call) RunAndReturn(run func(ctx context.Context, releaseKey client.ObjectKey, workloads1 workloads.Workloads) (workloads.ScaleState, error)) *MockWorkloadScaler_ScaleDown_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// NewMockUpgradeDetector creates a new instance of MockUpgradeDetector. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
+// The first argument is typically a *testing.T value.
+func NewMockUpgradeDetector(t interface {
+	mock.TestingT
+	Cleanup(func())
+}) *MockUpgradeDetector {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
+	mock := &MockUpgradeDetector{}
+	mock.Mock.Test(t)
+
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
+
+	return mock
+}
+
+// MockUpgradeDetector is an autogenerated mock type for the UpgradeDetector type
+type MockUpgradeDetector struct {
+	mock.Mock
+}
+
+type MockUpgradeDetector_Expecter struct {
+	mock *mock.Mock
+}
+
+func (_m *MockUpgradeDetector) EXPECT() *MockUpgradeDetector_Expecter {
+	return &MockUpgradeDetector_Expecter{mock: &_m.Mock}
+}
+
+// Detect provides a mock function for the type MockUpgradeDetector
+func (_mock *MockUpgradeDetector) Detect(ctx context.Context, dogu *v3beta1.Dogu) (upgrade.Change, error) {
+	ret := _mock.Called(ctx, dogu)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Detect")
+	}
+
+	var r0 upgrade.Change
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *v3beta1.Dogu) (upgrade.Change, error)); ok {
+		return returnFunc(ctx, dogu)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *v3beta1.Dogu) upgrade.Change); ok {
+		r0 = returnFunc(ctx, dogu)
+	} else {
+		r0 = ret.Get(0).(upgrade.Change)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *v3beta1.Dogu) error); ok {
+		r1 = returnFunc(ctx, dogu)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockUpgradeDetector_Detect_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Detect'
+type MockUpgradeDetector_Detect_Call struct {
+	*mock.Call
+}
+
+// Detect is a helper method to define mock.On call
+//   - ctx context.Context
+//   - dogu *v3beta1.Dogu
+func (_e *MockUpgradeDetector_Expecter) Detect(ctx any, dogu any) *MockUpgradeDetector_Detect_Call {
+	return &MockUpgradeDetector_Detect_Call{Call: _e.mock.On("Detect", ctx, dogu)}
+}
+
+func (_c *MockUpgradeDetector_Detect_Call) Run(run func(ctx context.Context, dogu *v3beta1.Dogu)) *MockUpgradeDetector_Detect_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *v3beta1.Dogu
+		if args[1] != nil {
+			arg1 = args[1].(*v3beta1.Dogu)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockUpgradeDetector_Detect_Call) Return(change upgrade.Change, err error) *MockUpgradeDetector_Detect_Call {
+	_c.Call.Return(change, err)
+	return _c
+}
+
+func (_c *MockUpgradeDetector_Detect_Call) RunAndReturn(run func(ctx context.Context, dogu *v3beta1.Dogu) (upgrade.Change, error)) *MockUpgradeDetector_Detect_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// NewMockUpgradeScaleSelectors creates a new instance of MockUpgradeScaleSelectors. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
+// The first argument is typically a *testing.T value.
+func NewMockUpgradeScaleSelectors(t interface {
+	mock.TestingT
+	Cleanup(func())
+}) *MockUpgradeScaleSelectors {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
+	mock := &MockUpgradeScaleSelectors{}
+	mock.Mock.Test(t)
+
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
+
+	return mock
+}
+
+// MockUpgradeScaleSelectors is an autogenerated mock type for the UpgradeScaleSelectors type
+type MockUpgradeScaleSelectors struct {
+	mock.Mock
+}
+
+type MockUpgradeScaleSelectors_Expecter struct {
+	mock *mock.Mock
+}
+
+func (_m *MockUpgradeScaleSelectors) EXPECT() *MockUpgradeScaleSelectors_Expecter {
+	return &MockUpgradeScaleSelectors_Expecter{mock: &_m.Mock}
+}
+
+// ScaleSelectors provides a mock function for the type MockUpgradeScaleSelectors
+func (_mock *MockUpgradeScaleSelectors) ScaleSelectors(ctx context.Context, dogu *v3beta1.Dogu) ([]labels.Selector, error) {
+	ret := _mock.Called(ctx, dogu)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ScaleSelectors")
+	}
+
+	var r0 []labels.Selector
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *v3beta1.Dogu) ([]labels.Selector, error)); ok {
+		return returnFunc(ctx, dogu)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *v3beta1.Dogu) []labels.Selector); ok {
+		r0 = returnFunc(ctx, dogu)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]labels.Selector)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *v3beta1.Dogu) error); ok {
+		r1 = returnFunc(ctx, dogu)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockUpgradeScaleSelectors_ScaleSelectors_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ScaleSelectors'
+type MockUpgradeScaleSelectors_ScaleSelectors_Call struct {
+	*mock.Call
+}
+
+// ScaleSelectors is a helper method to define mock.On call
+//   - ctx context.Context
+//   - dogu *v3beta1.Dogu
+func (_e *MockUpgradeScaleSelectors_Expecter) ScaleSelectors(ctx any, dogu any) *MockUpgradeScaleSelectors_ScaleSelectors_Call {
+	return &MockUpgradeScaleSelectors_ScaleSelectors_Call{Call: _e.mock.On("ScaleSelectors", ctx, dogu)}
+}
+
+func (_c *MockUpgradeScaleSelectors_ScaleSelectors_Call) Run(run func(ctx context.Context, dogu *v3beta1.Dogu)) *MockUpgradeScaleSelectors_ScaleSelectors_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *v3beta1.Dogu
+		if args[1] != nil {
+			arg1 = args[1].(*v3beta1.Dogu)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockUpgradeScaleSelectors_ScaleSelectors_Call) Return(selectors []labels.Selector, err error) *MockUpgradeScaleSelectors_ScaleSelectors_Call {
+	_c.Call.Return(selectors, err)
+	return _c
+}
+
+func (_c *MockUpgradeScaleSelectors_ScaleSelectors_Call) RunAndReturn(run func(ctx context.Context, dogu *v3beta1.Dogu) ([]labels.Selector, error)) *MockUpgradeScaleSelectors_ScaleSelectors_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// newMockReleaseReader creates a new instance of mockReleaseReader. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
+// The first argument is typically a *testing.T value.
+func newMockReleaseReader(t interface {
+	mock.TestingT
+	Cleanup(func())
+}) *mockReleaseReader {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
+	mock := &mockReleaseReader{}
+	mock.Mock.Test(t)
+
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
+
+	return mock
+}
+
+// mockReleaseReader is an autogenerated mock type for the releaseReader type
+type mockReleaseReader struct {
+	mock.Mock
+}
+
+type mockReleaseReader_Expecter struct {
+	mock *mock.Mock
+}
+
+func (_m *mockReleaseReader) EXPECT() *mockReleaseReader_Expecter {
+	return &mockReleaseReader_Expecter{mock: &_m.Mock}
+}
+
+// ResolveOperation provides a mock function for the type mockReleaseReader
+func (_mock *mockReleaseReader) ResolveOperation(ctx context.Context, name string, namespace string) (flux.ReleaseOperation, error) {
+	ret := _mock.Called(ctx, name, namespace)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ResolveOperation")
+	}
+
+	var r0 flux.ReleaseOperation
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) (flux.ReleaseOperation, error)); ok {
+		return returnFunc(ctx, name, namespace)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) flux.ReleaseOperation); ok {
+		r0 = returnFunc(ctx, name, namespace)
+	} else {
+		r0 = ret.Get(0).(flux.ReleaseOperation)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, string) error); ok {
+		r1 = returnFunc(ctx, name, namespace)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// mockReleaseReader_ResolveOperation_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ResolveOperation'
+type mockReleaseReader_ResolveOperation_Call struct {
+	*mock.Call
+}
+
+// ResolveOperation is a helper method to define mock.On call
+//   - ctx context.Context
+//   - name string
+//   - namespace string
+func (_e *mockReleaseReader_Expecter) ResolveOperation(ctx any, name any, namespace any) *mockReleaseReader_ResolveOperation_Call {
+	return &mockReleaseReader_ResolveOperation_Call{Call: _e.mock.On("ResolveOperation", ctx, name, namespace)}
+}
+
+func (_c *mockReleaseReader_ResolveOperation_Call) Run(run func(ctx context.Context, name string, namespace string)) *mockReleaseReader_ResolveOperation_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *mockReleaseReader_ResolveOperation_Call) Return(releaseOperation flux.ReleaseOperation, err error) *mockReleaseReader_ResolveOperation_Call {
+	_c.Call.Return(releaseOperation, err)
+	return _c
+}
+
+func (_c *mockReleaseReader_ResolveOperation_Call) RunAndReturn(run func(ctx context.Context, name string, namespace string) (flux.ReleaseOperation, error)) *mockReleaseReader_ResolveOperation_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// StoredRelease provides a mock function for the type mockReleaseReader
+func (_mock *mockReleaseReader) StoredRelease(hr *v2.HelmRelease) (*release.Release, error) {
+	ret := _mock.Called(hr)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StoredRelease")
+	}
+
+	var r0 *release.Release
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*v2.HelmRelease) (*release.Release, error)); ok {
+		return returnFunc(hr)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*v2.HelmRelease) *release.Release); ok {
+		r0 = returnFunc(hr)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*release.Release)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(*v2.HelmRelease) error); ok {
+		r1 = returnFunc(hr)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// mockReleaseReader_StoredRelease_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StoredRelease'
+type mockReleaseReader_StoredRelease_Call struct {
+	*mock.Call
+}
+
+// StoredRelease is a helper method to define mock.On call
+//   - hr *v2.HelmRelease
+func (_e *mockReleaseReader_Expecter) StoredRelease(hr any) *mockReleaseReader_StoredRelease_Call {
+	return &mockReleaseReader_StoredRelease_Call{Call: _e.mock.On("StoredRelease", hr)}
+}
+
+func (_c *mockReleaseReader_StoredRelease_Call) Run(run func(hr *v2.HelmRelease)) *mockReleaseReader_StoredRelease_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *v2.HelmRelease
+		if args[0] != nil {
+			arg0 = args[0].(*v2.HelmRelease)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *mockReleaseReader_StoredRelease_Call) Return(release1 *release.Release, err error) *mockReleaseReader_StoredRelease_Call {
+	_c.Call.Return(release1, err)
+	return _c
+}
+
+func (_c *mockReleaseReader_StoredRelease_Call) RunAndReturn(run func(hr *v2.HelmRelease) (*release.Release, error)) *mockReleaseReader_StoredRelease_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Suspended provides a mock function for the type mockReleaseReader
+func (_mock *mockReleaseReader) Suspended(ctx context.Context, name string, namespace string) (bool, error) {
+	ret := _mock.Called(ctx, name, namespace)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Suspended")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) (bool, error)); ok {
+		return returnFunc(ctx, name, namespace)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) bool); ok {
+		r0 = returnFunc(ctx, name, namespace)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, string) error); ok {
+		r1 = returnFunc(ctx, name, namespace)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// mockReleaseReader_Suspended_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Suspended'
+type mockReleaseReader_Suspended_Call struct {
+	*mock.Call
+}
+
+// Suspended is a helper method to define mock.On call
+//   - ctx context.Context
+//   - name string
+//   - namespace string
+func (_e *mockReleaseReader_Expecter) Suspended(ctx any, name any, namespace any) *mockReleaseReader_Suspended_Call {
+	return &mockReleaseReader_Suspended_Call{Call: _e.mock.On("Suspended", ctx, name, namespace)}
+}
+
+func (_c *mockReleaseReader_Suspended_Call) Run(run func(ctx context.Context, name string, namespace string)) *mockReleaseReader_Suspended_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *mockReleaseReader_Suspended_Call) Return(b bool, err error) *mockReleaseReader_Suspended_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *mockReleaseReader_Suspended_Call) RunAndReturn(run func(ctx context.Context, name string, namespace string) (bool, error)) *mockReleaseReader_Suspended_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1632,6 +3027,358 @@ func (_c *MockK8sClient_Update_Call) Return(err error) *MockK8sClient_Update_Cal
 }
 
 func (_c *MockK8sClient_Update_Call) RunAndReturn(run func(ctx context.Context, obj client.Object, opts ...client.UpdateOption) error) *MockK8sClient_Update_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// NewMockSubResourceWriter creates a new instance of MockSubResourceWriter. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
+// The first argument is typically a *testing.T value.
+func NewMockSubResourceWriter(t interface {
+	mock.TestingT
+	Cleanup(func())
+}) *MockSubResourceWriter {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
+	mock := &MockSubResourceWriter{}
+	mock.Mock.Test(t)
+
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
+
+	return mock
+}
+
+// MockSubResourceWriter is an autogenerated mock type for the SubResourceWriter type
+type MockSubResourceWriter struct {
+	mock.Mock
+}
+
+type MockSubResourceWriter_Expecter struct {
+	mock *mock.Mock
+}
+
+func (_m *MockSubResourceWriter) EXPECT() *MockSubResourceWriter_Expecter {
+	return &MockSubResourceWriter_Expecter{mock: &_m.Mock}
+}
+
+// Apply provides a mock function for the type MockSubResourceWriter
+func (_mock *MockSubResourceWriter) Apply(ctx context.Context, obj runtime.ApplyConfiguration, opts ...client.SubResourceApplyOption) error {
+	// client.SubResourceApplyOption
+	_va := make([]any, len(opts))
+	for _i := range opts {
+		_va[_i] = opts[_i]
+	}
+	var _ca []any
+	_ca = append(_ca, ctx, obj)
+	_ca = append(_ca, _va...)
+	ret := _mock.Called(_ca...)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Apply")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, runtime.ApplyConfiguration, ...client.SubResourceApplyOption) error); ok {
+		r0 = returnFunc(ctx, obj, opts...)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockSubResourceWriter_Apply_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Apply'
+type MockSubResourceWriter_Apply_Call struct {
+	*mock.Call
+}
+
+// Apply is a helper method to define mock.On call
+//   - ctx context.Context
+//   - obj runtime.ApplyConfiguration
+//   - opts ...client.SubResourceApplyOption
+func (_e *MockSubResourceWriter_Expecter) Apply(ctx any, obj any, opts ...any) *MockSubResourceWriter_Apply_Call {
+	return &MockSubResourceWriter_Apply_Call{Call: _e.mock.On("Apply",
+		append([]any{ctx, obj}, opts...)...)}
+}
+
+func (_c *MockSubResourceWriter_Apply_Call) Run(run func(ctx context.Context, obj runtime.ApplyConfiguration, opts ...client.SubResourceApplyOption)) *MockSubResourceWriter_Apply_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 runtime.ApplyConfiguration
+		if args[1] != nil {
+			arg1 = args[1].(runtime.ApplyConfiguration)
+		}
+		var arg2 []client.SubResourceApplyOption
+		variadicArgs := make([]client.SubResourceApplyOption, len(args)-2)
+		for i, a := range args[2:] {
+			if a != nil {
+				variadicArgs[i] = a.(client.SubResourceApplyOption)
+			}
+		}
+		arg2 = variadicArgs
+		run(
+			arg0,
+			arg1,
+			arg2...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSubResourceWriter_Apply_Call) Return(err error) *MockSubResourceWriter_Apply_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockSubResourceWriter_Apply_Call) RunAndReturn(run func(ctx context.Context, obj runtime.ApplyConfiguration, opts ...client.SubResourceApplyOption) error) *MockSubResourceWriter_Apply_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Create provides a mock function for the type MockSubResourceWriter
+func (_mock *MockSubResourceWriter) Create(ctx context.Context, obj client.Object, subResource client.Object, opts ...client.SubResourceCreateOption) error {
+	// client.SubResourceCreateOption
+	_va := make([]any, len(opts))
+	for _i := range opts {
+		_va[_i] = opts[_i]
+	}
+	var _ca []any
+	_ca = append(_ca, ctx, obj, subResource)
+	_ca = append(_ca, _va...)
+	ret := _mock.Called(_ca...)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Create")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, client.Object, client.Object, ...client.SubResourceCreateOption) error); ok {
+		r0 = returnFunc(ctx, obj, subResource, opts...)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockSubResourceWriter_Create_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Create'
+type MockSubResourceWriter_Create_Call struct {
+	*mock.Call
+}
+
+// Create is a helper method to define mock.On call
+//   - ctx context.Context
+//   - obj client.Object
+//   - subResource client.Object
+//   - opts ...client.SubResourceCreateOption
+func (_e *MockSubResourceWriter_Expecter) Create(ctx any, obj any, subResource any, opts ...any) *MockSubResourceWriter_Create_Call {
+	return &MockSubResourceWriter_Create_Call{Call: _e.mock.On("Create",
+		append([]any{ctx, obj, subResource}, opts...)...)}
+}
+
+func (_c *MockSubResourceWriter_Create_Call) Run(run func(ctx context.Context, obj client.Object, subResource client.Object, opts ...client.SubResourceCreateOption)) *MockSubResourceWriter_Create_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 client.Object
+		if args[1] != nil {
+			arg1 = args[1].(client.Object)
+		}
+		var arg2 client.Object
+		if args[2] != nil {
+			arg2 = args[2].(client.Object)
+		}
+		var arg3 []client.SubResourceCreateOption
+		variadicArgs := make([]client.SubResourceCreateOption, len(args)-3)
+		for i, a := range args[3:] {
+			if a != nil {
+				variadicArgs[i] = a.(client.SubResourceCreateOption)
+			}
+		}
+		arg3 = variadicArgs
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSubResourceWriter_Create_Call) Return(err error) *MockSubResourceWriter_Create_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockSubResourceWriter_Create_Call) RunAndReturn(run func(ctx context.Context, obj client.Object, subResource client.Object, opts ...client.SubResourceCreateOption) error) *MockSubResourceWriter_Create_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Patch provides a mock function for the type MockSubResourceWriter
+func (_mock *MockSubResourceWriter) Patch(ctx context.Context, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error {
+	// client.SubResourcePatchOption
+	_va := make([]any, len(opts))
+	for _i := range opts {
+		_va[_i] = opts[_i]
+	}
+	var _ca []any
+	_ca = append(_ca, ctx, obj, patch)
+	_ca = append(_ca, _va...)
+	ret := _mock.Called(_ca...)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Patch")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, client.Object, client.Patch, ...client.SubResourcePatchOption) error); ok {
+		r0 = returnFunc(ctx, obj, patch, opts...)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockSubResourceWriter_Patch_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Patch'
+type MockSubResourceWriter_Patch_Call struct {
+	*mock.Call
+}
+
+// Patch is a helper method to define mock.On call
+//   - ctx context.Context
+//   - obj client.Object
+//   - patch client.Patch
+//   - opts ...client.SubResourcePatchOption
+func (_e *MockSubResourceWriter_Expecter) Patch(ctx any, obj any, patch any, opts ...any) *MockSubResourceWriter_Patch_Call {
+	return &MockSubResourceWriter_Patch_Call{Call: _e.mock.On("Patch",
+		append([]any{ctx, obj, patch}, opts...)...)}
+}
+
+func (_c *MockSubResourceWriter_Patch_Call) Run(run func(ctx context.Context, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption)) *MockSubResourceWriter_Patch_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 client.Object
+		if args[1] != nil {
+			arg1 = args[1].(client.Object)
+		}
+		var arg2 client.Patch
+		if args[2] != nil {
+			arg2 = args[2].(client.Patch)
+		}
+		var arg3 []client.SubResourcePatchOption
+		variadicArgs := make([]client.SubResourcePatchOption, len(args)-3)
+		for i, a := range args[3:] {
+			if a != nil {
+				variadicArgs[i] = a.(client.SubResourcePatchOption)
+			}
+		}
+		arg3 = variadicArgs
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSubResourceWriter_Patch_Call) Return(err error) *MockSubResourceWriter_Patch_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockSubResourceWriter_Patch_Call) RunAndReturn(run func(ctx context.Context, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error) *MockSubResourceWriter_Patch_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Update provides a mock function for the type MockSubResourceWriter
+func (_mock *MockSubResourceWriter) Update(ctx context.Context, obj client.Object, opts ...client.SubResourceUpdateOption) error {
+	// client.SubResourceUpdateOption
+	_va := make([]any, len(opts))
+	for _i := range opts {
+		_va[_i] = opts[_i]
+	}
+	var _ca []any
+	_ca = append(_ca, ctx, obj)
+	_ca = append(_ca, _va...)
+	ret := _mock.Called(_ca...)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Update")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, client.Object, ...client.SubResourceUpdateOption) error); ok {
+		r0 = returnFunc(ctx, obj, opts...)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockSubResourceWriter_Update_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Update'
+type MockSubResourceWriter_Update_Call struct {
+	*mock.Call
+}
+
+// Update is a helper method to define mock.On call
+//   - ctx context.Context
+//   - obj client.Object
+//   - opts ...client.SubResourceUpdateOption
+func (_e *MockSubResourceWriter_Expecter) Update(ctx any, obj any, opts ...any) *MockSubResourceWriter_Update_Call {
+	return &MockSubResourceWriter_Update_Call{Call: _e.mock.On("Update",
+		append([]any{ctx, obj}, opts...)...)}
+}
+
+func (_c *MockSubResourceWriter_Update_Call) Run(run func(ctx context.Context, obj client.Object, opts ...client.SubResourceUpdateOption)) *MockSubResourceWriter_Update_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 client.Object
+		if args[1] != nil {
+			arg1 = args[1].(client.Object)
+		}
+		var arg2 []client.SubResourceUpdateOption
+		variadicArgs := make([]client.SubResourceUpdateOption, len(args)-2)
+		for i, a := range args[2:] {
+			if a != nil {
+				variadicArgs[i] = a.(client.SubResourceUpdateOption)
+			}
+		}
+		arg2 = variadicArgs
+		run(
+			arg0,
+			arg1,
+			arg2...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSubResourceWriter_Update_Call) Return(err error) *MockSubResourceWriter_Update_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockSubResourceWriter_Update_Call) RunAndReturn(run func(ctx context.Context, obj client.Object, opts ...client.SubResourceUpdateOption) error) *MockSubResourceWriter_Update_Call {
 	_c.Call.Return(run)
 	return _c
 }

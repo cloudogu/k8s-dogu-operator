@@ -12,6 +12,7 @@ import (
 	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3/deletion"
 	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3/install"
 	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3/migration"
+	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3/upgrade"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/logging"
 	coreV1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -61,14 +62,20 @@ func NewDoguDeleteUseCase(
 // but these are unordered.
 func NewDoguInstallOrChangeUseCase(
 	finalizerStep *install.CreateFinalizerStep,
+	validateUpgradeStep *upgrade.ValidateUpgradeStep,
+	upgradeSuspendStep *install.SuspendHelmReleaseStep,
 	ociStep *install.EnsureOCIRepositoryStep,
 	waitOCIStep *install.WaitForOCIRepositoryReadyStep,
 	validateChartStep *install.ValidateChartStep,
 	suspendHelmReleaseStep *install.SuspendHelmReleaseStep,
+	scaleDownForUpgradeStep *install.ScaleDownForUpgradeStep,
+	requestVolumeResizeStep *install.RequestVolumeResizeStep,
 	helmReleaseStep *install.EnsureHelmReleaseStep,
 	helmReleaseStatusStep *install.HelmReleaseStatusStep,
 	updatePendingStep *install.UpdatePendingStep,
 	exportModeStep *install.ExportModeStep,
+	volumeStatusStep *install.VolumeStatusStep,
+	descriptorStep *install.DescriptorStep,
 	client K8sClient, recorder EventRecorder) *DoguUseCase {
 	return &DoguUseCase{
 		steps: []Step{
@@ -80,14 +87,26 @@ func NewDoguInstallOrChangeUseCase(
 			// finalizer is added after its read-only gate steps, but likewise before resource creation;
 			// v3 has no such gate steps, so "first" is the equivalent placement.)
 			finalizerStep,
+			// A version change is validated against the dogu registry before the OCIRepository is switched to the new chart,
+			// so a refused upgrade leaves the chart source and thus the release of the dogu untouched.
+			validateUpgradeStep,
+			// The HelmRelease refers to the OCIRepository, so it is suspended for an outstanding upgrade before the
+			// OCIRepository serves the new chart; otherwise Flux would upgrade it with the old values right away.
+			upgradeSuspendStep,
 			ociStep,
 			waitOCIStep,
 			validateChartStep,
 			suspendHelmReleaseStep,
 			install.NewStopWorkloadsStep(client),
+			scaleDownForUpgradeStep,
+			requestVolumeResizeStep,
 			helmReleaseStep,
 			helmReleaseStatusStep,
 			updatePendingStep,
+			volumeStatusStep,
+			// The descriptor reflects the chart the OCIRepository serves. Running last covers installation, upgrade and
+			// migration (which requeues into this chain) and does not delay the steps that bring the dogu up.
+			descriptorStep,
 		},
 		k8sClient:     client,
 		eventRecorder: recorder,
@@ -106,7 +125,10 @@ func NewDoguMigrationUseCase(
 	migrationSecretStep *migration.MigrationSecretStep,
 	migrateDoguPVCStep *migration.MigrateDoguPVCStep,
 	cleanupV2ResourcesStep *migration.CleanupV2ResourcesStep,
-	migrationPendingStep *migration.MigrationPendingStep,
+	prepareMigrationJobsStep *migration.PrepareMigrationJobsStep,
+	migrationHelmReleaseStep *install.EnsureHelmReleaseStep,
+	migrationJobStep *migration.MigrationJobStep,
+	migrationCleanupStep *migration.MigrationCleanupStep,
 	client K8sClient,
 	recorder EventRecorder,
 ) *DoguUseCase {
@@ -123,9 +145,10 @@ func NewDoguMigrationUseCase(
 			migrationSecretStep,
 			migrateDoguPVCStep,
 			cleanupV2ResourcesStep,
-			// MigrationPendingStep stands in for the actual migration steps and halts the use-case,
-			// so that no chart is installed next to the v2 resources.
-			migrationPendingStep,
+			prepareMigrationJobsStep,
+			migrationHelmReleaseStep,
+			migrationJobStep,
+			migrationCleanupStep,
 		},
 		k8sClient:     client,
 		eventRecorder: recorder,

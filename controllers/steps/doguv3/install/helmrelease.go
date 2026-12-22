@@ -1,10 +1,8 @@
 package install
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	doguv2 "github.com/cloudogu/k8s-dogu-lib/v3/api/v2"
@@ -12,7 +10,6 @@ import (
 	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/config"
 	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/resource"
 	stepsv3 "github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3"
-	values3 "github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/values"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/logging"
 	flux "github.com/fluxcd/helm-controller/api/v2"
 	fluxoci "github.com/fluxcd/source-controller/api/v1"
@@ -28,26 +25,51 @@ type EnsureHelmReleaseStep struct {
 	eventRecorder         EventRecorder
 	helmReconcileInterval metav1.Duration
 	retryInterval         metav1.Duration
-	chartService          chartService
-	assembler             valueAssembler
+	resolver              valuesResolver
+	disableWait           bool
+	modifiers             []releaseModifier
 }
 
-func NewEnsureHelmReleaseStep(k8sClient K8sClient, operatorConfig *config.OperatorConfig, chartService chartService, assembler valueAssembler, recorder EventRecorder) *EnsureHelmReleaseStep {
-	return &EnsureHelmReleaseStep{
+// EnsureHelmReleaseOption configures an EnsureHelmReleaseStep.
+type EnsureHelmReleaseOption func(*EnsureHelmReleaseStep)
+
+// WithoutWait disables Helm's wait for the chart resources on install and upgrade.
+// The migration needs this, because its workloads render no replicas and their dependent resources never get ready.
+func WithoutWait() EnsureHelmReleaseOption {
+	return func(step *EnsureHelmReleaseStep) {
+		step.disableWait = true
+	}
+}
+
+// WithReleaseModifier adjusts the desired HelmRelease after its spec has been built, in the given order.
+// The spec is built on every reconcile, so an adjustment is undone once a modifier no longer applies it.
+func WithReleaseModifier(modifiers ...releaseModifier) EnsureHelmReleaseOption {
+	return func(step *EnsureHelmReleaseStep) {
+		step.modifiers = append(step.modifiers, modifiers...)
+	}
+}
+
+func NewEnsureHelmReleaseStep(k8sClient K8sClient, operatorConfig *config.OperatorConfig, resolver valuesResolver, recorder EventRecorder, opts ...EnsureHelmReleaseOption) *EnsureHelmReleaseStep {
+	step := &EnsureHelmReleaseStep{
 		k8sClient:             k8sClient,
 		eventRecorder:         recorder,
 		helmReconcileInterval: metav1.Duration{Duration: operatorConfig.DoguHelmReconciliationInterval},
 		retryInterval:         metav1.Duration{Duration: operatorConfig.DoguHelmRetryInterval},
-		chartService:          chartService,
-		assembler:             assembler,
+		resolver:              resolver,
 	}
+
+	for _, opt := range opts {
+		opt(step)
+	}
+
+	return step
 }
 
 func (ehr *EnsureHelmReleaseStep) Run(ctx context.Context, doguResource *doguv3.Dogu) stepsv3.StepResult {
 	if doguResource.Spec.PauseReconciliation {
 		return stepsv3.Continue()
 	}
-	combinedValues, err := combineValues(ctx, doguResource, ehr.chartService, ehr.assembler)
+	combinedValues, err := combineValues(ctx, doguResource, ehr.resolver)
 	if err != nil {
 		return stepsv3.RequeueWithError(fmt.Errorf("failed to prepare HelmRelease values for dogu %s/%s: %w", doguResource.Namespace, doguResource.Name, err), doguv3.ReasonInstalling)
 	}
@@ -61,6 +83,15 @@ func (ehr *EnsureHelmReleaseStep) Run(ctx context.Context, doguResource *doguv3.
 	// CreateOrUpdate would produce conflict errors and increase the number of reconciles.
 	result, err := controllerutil.CreateOrPatch(ctx, ehr.k8sClient, release, func() error {
 		configureHelmRelease(release, doguResource, combinedValues, &ehr.retryInterval, &ehr.helmReconcileInterval)
+		release.Spec.Install.DisableWait = ehr.disableWait
+		release.Spec.Upgrade.DisableWait = ehr.disableWait
+
+		for _, modifier := range ehr.modifiers {
+			if lErr := modifier.Modify(ctx, doguResource, release); lErr != nil {
+				return lErr
+			}
+		}
+
 		return controllerutil.SetControllerReference(doguResource, release, ehr.k8sClient.Scheme())
 	})
 
@@ -136,26 +167,10 @@ func configureHelmRelease(release *flux.HelmRelease, doguResource *doguv3.Dogu, 
 	}
 }
 
-func combineValues(ctx context.Context, dogu *doguv3.Dogu, chartService chartService, assembler valueAssembler) (*apiext.JSON, error) {
-	valuesMeta, _, err := chartService.DoguMetaValues(ctx, dogu)
+func combineValues(ctx context.Context, dogu *doguv3.Dogu, resolver valuesResolver) (*apiext.JSON, error) {
+	values, err := resolver.Resolve(ctx, dogu)
 	if err != nil {
-		return nil, fmt.Errorf("failed to retrieve dogu metadata values: %w", err)
-	}
-
-	runtimePatchTemplate, found, err := chartService.RuntimePatchTemplate(ctx, dogu)
-	if err != nil {
-		return nil, fmt.Errorf("failed to retrieve runtime patch template: %w", err)
-	}
-
-	isEmpty := len(bytes.TrimSpace(runtimePatchTemplate)) == 0
-	emptyPatchFileExists := found && isEmpty
-	if emptyPatchFileExists {
-		return nil, errors.New(values3.RuntimePatchTemplateFileName + " must not be empty")
-	}
-
-	values, err := assembler.Assemble(ctx, dogu, valuesMeta, runtimePatchTemplate)
-	if err != nil {
-		return nil, fmt.Errorf("failed to assemble dogu values: %w", err)
+		return nil, err
 	}
 
 	valueBytes, err := json.Marshal(values)

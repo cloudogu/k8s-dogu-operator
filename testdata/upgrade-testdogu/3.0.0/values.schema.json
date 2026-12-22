@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "images": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["busybox"],
+      "properties": {
+        "busybox": {"type": "string"}
+      }
+    },
+    "global": {
+      "type": "object"
+    },
+    "upgradeTest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "failPreUpgradeHook": {"type": "boolean"},
+        "preUpgradeHookSeconds": {"type": "integer", "minimum": 0}
+      }
+    },
+    "upgrade": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["isMigration", "from", "to"],
+      "properties": {
+        "isMigration": {"type": "boolean"},
+        "from": {"type": "string"},
+        "to": {"type": "string"}
+      }
+    }
+  }
+}
