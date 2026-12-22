@@ -5,8 +5,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-### Changed
-- [#430] Extend the docs of the v2 to v3 migration
 
 ### Added
 - [#397] Block the migration of a v2 dogu if the `appVersion` of the v3 chart does not match the installed v2 dogu version (without the dogu revision `-N`)
@@ -15,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#433] Report the descriptor of the installed version of a v3 dogu as JSON in `status.descriptor`
 
 ### Changed
+- [#430] Extend the docs of the v2 to v3 migration
 - [#433] upgrade to Helm v4
 
 ### Fixed
