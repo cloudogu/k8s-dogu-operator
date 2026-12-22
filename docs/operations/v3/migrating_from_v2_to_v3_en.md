@@ -70,6 +70,7 @@ Its value must be exactly the `appVersion` of the target chart:
 kubectl -n ecosystem annotate dogus.v3beta1.k8s.cloudogu.com nexus \
   k8s.cloudogu.com/migration-accepted-app-version=<appVersion>
 ```
+Setting the annotation resumes a migration that is blocked because of the version.
 
 > [!WARNING]
 > The operator then migrates the data of the v2 dogu into a different version of the application.
@@ -222,7 +223,7 @@ The operator does not repeat completed steps.
 | `Migration job "<job>" did not complete within <duration>`                      | A migration job took longer than `migrationJobCompletionTimeout`. Increase the timeout and [restart the migration jobs](#restarting-the-migration-jobs).                                                               |
 | `No migration job of dogu "<dogu>" found within <duration>`                     | No migration job appeared within `migrationJobStartTimeout`. Check the HelmRelease of the dogu (`kubectl -n ecosystem get helmrelease nexus`), fix the cause and [restart the migration jobs](#restarting-the-migration-jobs). |
 | `the chart ships no migration job, so the data of the migration volume claim ...` | The target version does not support the migration. Set `spec.version` to a version that supports it; the migration then continues automatically.                                                                   |
-| `The migration to v3 is blocked: the appVersion "<appVersion>" does not match the version "<version>" of the installed v2 dogu. ...` | The chart the target version contains a different application version than the v2 dogu. Either set `spec.version` to a matching chart or update the v2 dogu to the appropriate version. As a last resort you may accept the difference, see [Application version](#application-version). |
+| `The migration to v3 is blocked: the appVersion "<appVersion>" does not match the version "<version>" of the installed v2 dogu` | The chart of the target version contains a different application version than the v2 dogu. Either set `spec.version` to a matching chart or update the v2 dogu to the appropriate version. As a last resort you may accept the difference, see [Application version](#application-version). |
 | `The migration to v3 is blocked: the chart version "<version>" does not have an appVersion set` | The chart cannot be checked. Set `spec.version` to a chart with a proper `appVersion` set. |
 | `failed to parse sensitive config: ...`, `... both result in the migration secret key ...` | The sensitive config of the v2 dogu (`<dogu>-config`) cannot be read. Correct the secret; the migration then continues automatically. The v2 dogu is still running in this case.                                 |
 

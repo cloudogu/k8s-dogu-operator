@@ -70,6 +70,7 @@ Ihr Wert muss genau der `appVersion` des Ziel-Charts entsprechen:
 kubectl -n ecosystem annotate dogus.v3beta1.k8s.cloudogu.com nexus \
   k8s.cloudogu.com/migration-accepted-app-version=<appVersion>
 ```
+Das Setzen der Annotation setzt eine wegen der Version blockierte Migration fort.
 
 > [!WARNING]
 > Der Operator migriert die Daten des v2-Dogus dann in eine andere Version der Anwendung.
@@ -222,7 +223,7 @@ Abgeschlossene Schritte wiederholt der Operator nicht.
 | `Migration job "<job>" did not complete within <Dauer>`                                    | Ein Migrations-Job lief länger als `migrationJobCompletionTimeout`. Timeout erhöhen und [Migrations-Jobs neu starten](#migrations-jobs-neu-starten).                                                                                       |
 | `No migration job of dogu "<dogu>" found within <Dauer>`                                   | Innerhalb von `migrationJobStartTimeout` ist kein Migrations-Job erschienen. HelmRelease des Dogus prüfen (`kubectl -n ecosystem get helmrelease nexus`), Ursache beheben und [Migrations-Jobs neu starten](#migrations-jobs-neu-starten). |
 | `the chart ships no migration job, so the data of the migration volume claim ...`          | Die Zielversion unterstützt die Migration nicht. `spec.version` auf eine Version setzen, die sie unterstützt; die Migration läuft dann automatisch weiter.                                                                                 |
-| `The migration to v3 is blocked: the appVersion "<appVersion>" does not match the version "<Version>" of the installed v2 dogu. ...` | Das Chart der Zielversion enthält eine andere Anwendungsversion als das v2-Dogu. Entweder `spec.version` auf ein passendes Chart setzen oder zunächst das v2-Dogu auf die passende Version aktualiseren. Im Notfall die Abweichung akzeptieren, siehe [Anwendungsversion](#anwendungsversion). |
+| `The migration to v3 is blocked: the appVersion "<appVersion>" does not match the version "<Version>" of the installed v2 dogu` | Das Chart der Zielversion enthält eine andere Anwendungsversion als das v2-Dogu. Entweder `spec.version` auf ein passendes Chart setzen oder zunächst das v2-Dogu auf die passende Version aktualisieren. Im Notfall die Abweichung akzeptieren, siehe [Anwendungsversion](#anwendungsversion). |
 | `The migration to v3 is blocked: the chart version "<Version>" does not have an appVersion set` | Das Chart lässt sich nicht prüfen. `spec.version` auf ein Chart mit passender `appVersion` setzen. |
 | `failed to parse sensitive config: ...`, `... both result in the migration secret key ...` | Die sensible Konfiguration des v2-Dogus (`<dogu>-config`) ist nicht lesbar. Secret korrigieren; die Migration läuft dann automatisch weiter. Das v2-Dogu läuft in diesem Fall noch.                                                        |
 
