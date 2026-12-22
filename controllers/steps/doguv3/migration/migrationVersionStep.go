@@ -11,6 +11,10 @@ import (
 	corev1 "k8s.io/api/core/v1"
 )
 
+// AnnotationMigrationAcceptedAppVersion allows the migration to a chart whose appVersion differs from the version
+// of the installed v2 dogu. It only applies if its value equals the appVersion of the chart.
+const AnnotationMigrationAcceptedAppVersion = "k8s.cloudogu.com/migration-accepted-app-version"
+
 // MigrationVersionStep checks that the v3 chart contains the same application version as the installed v2 dogu.
 type MigrationVersionStep struct {
 	detector      MigrationDetector
@@ -46,13 +50,20 @@ func (s *MigrationVersionStep) Run(ctx context.Context, doguResource *v3beta1.Do
 	}
 
 	installedAppVersion := withoutDoguRevision(v2Version)
-	if installedAppVersion != appVersion {
-		return s.abort(doguResource, fmt.Sprintf(
-			"The migration to v3 is blocked: the appVersion %q does not match the version %q of the installed v2 dogu",
-			appVersion, installedAppVersion))
+	if installedAppVersion == appVersion {
+		return stepsv3.Continue()
 	}
 
-	return stepsv3.Continue()
+	if doguResource.Annotations[AnnotationMigrationAcceptedAppVersion] == appVersion {
+		s.eventRecorder.Event(doguResource, corev1.EventTypeWarning, v3beta1.ReasonMigrationPending, fmt.Sprintf(
+			"The appVersion %q does not match the version %q of the installed v2 dogu; continuing because of the annotation %s",
+			appVersion, installedAppVersion, AnnotationMigrationAcceptedAppVersion))
+		return stepsv3.Continue()
+	}
+
+	return s.abort(doguResource, fmt.Sprintf(
+		"The migration to v3 is blocked: the appVersion %q does not match the version %q of the installed v2 dogu",
+		appVersion, installedAppVersion))
 }
 
 // abort stops the reconciliation, because only a change of the dogu spec can resolve the mismatch.
