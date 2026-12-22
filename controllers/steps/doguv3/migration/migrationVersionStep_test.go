@@ -154,10 +154,8 @@ func TestMigrationVersionStep_Run(t *testing.T) {
 			detector.EXPECT().Detect(testCtx, dogu).Return(dogumigration.Required, nil)
 			chartReader := NewMockChartAppVersionReader(t)
 			chartReader.EXPECT().AppVersion(testCtx, dogu).Return(tt.appVersion, nil)
-			recorder := NewMockEventRecorder(t)
-			recorder.EXPECT().Event(dogu, corev1.EventTypeWarning, v3beta1.ReasonMigrationFailed, tt.wantMsg)
 
-			result := NewMigrationVersionStep(detector, chartReader, recorder).Run(testCtx, dogu)
+			result := NewMigrationVersionStep(detector, chartReader, NewMockEventRecorder(t)).Run(testCtx, dogu)
 
 			assert.Equal(t, stepsv3.Abort(v3beta1.ReasonMigrationFailed, tt.wantMsg), result)
 		})
@@ -169,10 +167,8 @@ func TestMigrationVersionStep_Run(t *testing.T) {
 		detector := NewMockMigrationDetector(t)
 		detector.EXPECT().Detect(testCtx, dogu).Return(dogumigration.Required, nil)
 		wantMsg := "The migration to v3 is blocked: the installed version of the v2 dogu is unknown"
-		recorder := NewMockEventRecorder(t)
-		recorder.EXPECT().Event(dogu, corev1.EventTypeWarning, v3beta1.ReasonMigrationFailed, wantMsg)
 
-		result := NewMigrationVersionStep(detector, NewMockChartAppVersionReader(t), recorder).Run(testCtx, dogu)
+		result := NewMigrationVersionStep(detector, NewMockChartAppVersionReader(t), NewMockEventRecorder(t)).Run(testCtx, dogu)
 
 		assert.Equal(t, stepsv3.Abort(v3beta1.ReasonMigrationFailed, wantMsg), result)
 	})

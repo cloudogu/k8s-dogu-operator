@@ -38,7 +38,7 @@ func (s *MigrationVersionStep) Run(ctx context.Context, doguResource *v3beta1.Do
 	// The status still holds the version the v2 reconciler wrote, e.g. 2.4.48-3.
 	v2Version := doguResource.Status.InstalledVersion
 	if v2Version == "" {
-		return s.abort(doguResource, "The migration to v3 is blocked: the installed version of the v2 dogu is unknown")
+		return stepsv3.Abort(v3beta1.ReasonMigrationFailed, "The migration to v3 is blocked: the installed version of the v2 dogu is unknown")
 	}
 
 	appVersion, err := s.chartReader.AppVersion(ctx, doguResource)
@@ -46,7 +46,7 @@ func (s *MigrationVersionStep) Run(ctx context.Context, doguResource *v3beta1.Do
 		return stepsv3.RequeueWithError(fmt.Errorf("failed to read app version of the chart of dogu %q: %w", doguResource.Name, err), v3beta1.ReasonMigrationPending)
 	}
 	if appVersion == "" {
-		return s.abort(doguResource, fmt.Sprintf("The migration to v3 is blocked: the chart version %q does not have an appVersion set", doguResource.Spec.Version))
+		return stepsv3.Abort(v3beta1.ReasonMigrationFailed, fmt.Sprintf("The migration to v3 is blocked: the chart version %q does not have an appVersion set", doguResource.Spec.Version))
 	}
 
 	installedAppVersion := withoutDoguRevision(v2Version)
@@ -61,15 +61,9 @@ func (s *MigrationVersionStep) Run(ctx context.Context, doguResource *v3beta1.Do
 		return stepsv3.Continue()
 	}
 
-	return s.abort(doguResource, fmt.Sprintf(
+	return stepsv3.Abort(v3beta1.ReasonMigrationFailed, fmt.Sprintf(
 		"The migration to v3 is blocked: the appVersion %q does not match the version %q of the installed v2 dogu",
 		appVersion, installedAppVersion))
-}
-
-// abort stops the reconciliation, because only a change of the dogu spec can resolve the mismatch.
-func (s *MigrationVersionStep) abort(doguResource *v3beta1.Dogu, msg string) stepsv3.StepResult {
-	s.eventRecorder.Event(doguResource, corev1.EventTypeWarning, v3beta1.ReasonMigrationFailed, msg)
-	return stepsv3.Abort(v3beta1.ReasonMigrationFailed, msg)
 }
 
 // withoutDoguRevision removes the dogu revision ("-N") from a v2 dogu version, e.g. 2.4.48-3 becomes 2.4.48.
