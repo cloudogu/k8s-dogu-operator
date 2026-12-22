@@ -205,8 +205,12 @@ The operator does not repeat completed steps.
    The [troubleshooting](#troubleshooting) section gives further hints.
 2. Fix the cause.
 3. Resume the migration.
-   The operator checks the migration again as soon as the dogu resource or one of its resources changes,
-   e.g. `spec.version`, the sensitive config `<dogu>-config` or the HelmRelease of the dogu.
+   The operator checks the migration again as soon as the dogu resource or one of its resources changes, e.g.:
+   - `spec.version`
+   - the annotations `k8s.cloudogu.com/migration-accepted-app-version`, `k8s.cloudogu.com/dev-chart-url` and `k8s.cloudogu.com/dev-chart-insecure`
+   - the sensitive config `<dogu>-config`
+   - the HelmRelease of the dogu
+
    If a migration job failed, [restart the migration jobs](#restarting-the-migration-jobs).
 4. Follow the progress as described in [Following the migration](#following-the-migration).
 

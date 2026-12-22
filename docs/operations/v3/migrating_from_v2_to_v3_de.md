@@ -205,8 +205,12 @@ Abgeschlossene Schritte wiederholt der Operator nicht.
    Weitere Hinweise liefert die [Fehleranalyse](#fehleranalyse).
 2. Die Ursache beheben.
 3. Die Migration fortsetzen.
-   Der Operator prüft die Migration erneut, sobald sich die Dogu-Ressource oder eine ihrer Ressourcen ändert,
-   z. B. `spec.version`, die sensible Konfiguration `<dogu>-config` oder das HelmRelease des Dogus.
+   Der Operator prüft die Migration erneut, sobald sich die Dogu-Ressource oder eine ihrer Ressourcen ändert, z. B.:
+   - `spec.version`
+   - die Annotationen `k8s.cloudogu.com/migration-accepted-app-version`, `k8s.cloudogu.com/dev-chart-url` und `k8s.cloudogu.com/dev-chart-insecure`
+   - die sensible Konfiguration `<dogu>-config`
+   - das HelmRelease des Dogus
+
    Ist ein Migrations-Job fehlgeschlagen, müssen die [Migrations-Jobs neu gestartet](#migrations-jobs-neu-starten) werden.
 4. Den Fortschritt wie unter [Migration verfolgen](#migration-verfolgen) beobachten.
 

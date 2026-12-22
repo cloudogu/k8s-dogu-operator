@@ -572,6 +572,79 @@ func Test_doguReconcilePredicate_Update(t *testing.T) {
 	}
 }
 
+func Test_v3UserAnnotationChanged(t *testing.T) {
+	withAnnotations := func(dogu *v2.Dogu, annotations map[string]string) *v2.Dogu {
+		for key, value := range annotations {
+			dogu.Annotations[key] = value
+		}
+		return dogu
+	}
+	accepted := "k8s.cloudogu.com/migration-accepted-app-version"
+
+	tests := []struct {
+		name   string
+		oldObj *v2.Dogu
+		newObj *v2.Dogu
+		want   bool
+	}{
+		{
+			name:   "should trigger if a user annotation of a v3 dogu is added",
+			oldObj: testDogu(v3beta1.DoguApiVersionV3, 1),
+			newObj: withAnnotations(testDogu(v3beta1.DoguApiVersionV3, 1), map[string]string{accepted: "2.4.49"}),
+			want:   true,
+		},
+		{
+			name:   "should trigger if a user annotation of a v3 dogu is changed",
+			oldObj: withAnnotations(testDogu(v3beta1.DoguApiVersionV3, 1), map[string]string{accepted: "2.4.49"}),
+			newObj: withAnnotations(testDogu(v3beta1.DoguApiVersionV3, 1), map[string]string{accepted: "2.4.50"}),
+			want:   true,
+		},
+		{
+			name:   "should trigger if a user annotation of a v3 dogu is removed",
+			oldObj: withAnnotations(testDogu(v3beta1.DoguApiVersionV3, 1), map[string]string{"k8s.cloudogu.com/dev-chart-url": "oci://registry/nexus"}),
+			newObj: testDogu(v3beta1.DoguApiVersionV3, 1),
+			want:   true,
+		},
+		{
+			name:   "should trigger if a user annotation of a v3 dogu is set to an empty value",
+			oldObj: testDogu(v3beta1.DoguApiVersionV3, 1),
+			newObj: withAnnotations(testDogu(v3beta1.DoguApiVersionV3, 1), map[string]string{"k8s.cloudogu.com/dev-chart-insecure": ""}),
+			want:   true,
+		},
+		{
+			name:   "should not trigger if the user annotations of a v3 dogu are unchanged",
+			oldObj: withAnnotations(testDogu(v3beta1.DoguApiVersionV3, 1), map[string]string{accepted: "2.4.49"}),
+			newObj: withAnnotations(testDogu(v3beta1.DoguApiVersionV3, 1), map[string]string{accepted: "2.4.49"}),
+			want:   false,
+		},
+		{
+			name:   "should not trigger on a changed v3 status annotation",
+			oldObj: withAnnotations(testDogu(v3beta1.DoguApiVersionV3, 1), map[string]string{"k8s.cloudogu.com/v3beta1-status-appVersion": "2.4.48"}),
+			newObj: withAnnotations(testDogu(v3beta1.DoguApiVersionV3, 1), map[string]string{"k8s.cloudogu.com/v3beta1-status-appVersion": "2.4.49"}),
+			want:   false,
+		},
+		{
+			name:   "should not trigger on other annotations",
+			oldObj: testDogu(v3beta1.DoguApiVersionV3, 1),
+			newObj: withAnnotations(testDogu(v3beta1.DoguApiVersionV3, 1), map[string]string{"kubectl.kubernetes.io/last-applied-configuration": "{}"}),
+			want:   false,
+		},
+		{
+			name:   "should not trigger on user annotations of a v2 dogu",
+			oldObj: testDogu(v3beta1.DoguApiVersionV2, 1),
+			newObj: withAnnotations(testDogu(v3beta1.DoguApiVersionV2, 1), map[string]string{accepted: "2.4.49"}),
+			want:   false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := v3UserAnnotationChanged(event.UpdateEvent{ObjectOld: tt.oldObj, ObjectNew: tt.newObj})
+
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestDoguReconciler_Reconcile_Downgrade(t *testing.T) {
 	testRequest := controllerruntime.Request{Name: testDoguName, Namespace: testNamespace}
 

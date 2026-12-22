@@ -12,6 +12,8 @@ import (
 	doguClientV2 "github.com/cloudogu/k8s-dogu-lib/v3/client/typed/api/v2"
 	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/config"
 	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv2/helmfile"
+	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3/install"
+	"github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3/migration"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/flux"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/logging"
 	expositionv1 "github.com/cloudogu/k8s-exposition-lib/api/v1"
@@ -263,6 +265,7 @@ func (r *DoguReconciler) setupWithManager(mgr ctrlManager) error {
 		For(&doguv2.Dogu{}, builder.WithPredicates(predicate.Or(
 			helmfile.LifecyclePredicate{},
 			predicate.Funcs{UpdateFunc: v3HealthyStatusChanged},
+			predicate.Funcs{UpdateFunc: v3UserAnnotationChanged},
 		))).
 		Owns(&coreV1.ConfigMap{}).
 		Owns(&coreV1.Secret{}).
@@ -325,6 +328,33 @@ func v3HealthyStatusChanged(e event.UpdateEvent) bool {
 	}
 
 	return healthyStatus(oldDogu) != healthyStatus(newDogu)
+}
+
+// v3UserAnnotations are the annotations of a v3 dogu that users set to control its reconciliation.
+// A change of them does not increase the generation, so they are watched explicitly. Annotations with the
+// prefix k8s.cloudogu.com/ cannot be watched in general: the v2 view of a dogu holds v3 status fields as
+// annotations (k8s.cloudogu.com/v3beta1-status-*), and the operator writes some annotations itself.
+var v3UserAnnotations = []string{
+	install.AnnotationDevChartURL,
+	install.AnnotationDevChartInsecure,
+	migration.AnnotationMigrationAcceptedAppVersion,
+}
+
+func v3UserAnnotationChanged(e event.UpdateEvent) bool {
+	oldDogu, okOld := e.ObjectOld.(*doguv2.Dogu)
+	newDogu, okNew := e.ObjectNew.(*doguv2.Dogu)
+	if !okOld || !okNew || newDogu.IsV2() {
+		return false
+	}
+
+	for _, key := range v3UserAnnotations {
+		oldValue, oldFound := oldDogu.Annotations[key]
+		newValue, newFound := newDogu.Annotations[key]
+		if oldFound != newFound || oldValue != newValue {
+			return true
+		}
+	}
+	return false
 }
 
 func healthyStatus(dogu *doguv2.Dogu) string {

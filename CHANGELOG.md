@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - [#430] Extend the docs of the v2 to v3 migration
 - [#433] upgrade to Helm v4
+- [#397] A change of the annotations `k8s.cloudogu.com/migration-accepted-app-version`, `k8s.cloudogu.com/dev-chart-url` or `k8s.cloudogu.com/dev-chart-insecure` of a v3 dogu triggers its reconciliation, even if its spec is unchanged
 
 ### Fixed
 - [#428] Fixed some Ready reasons, which were not always as intended
