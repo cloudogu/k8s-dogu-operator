@@ -6,6 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v3.41.0] - 2026-12-28
 ### Added
 - [#397] Block the migration of a v2 dogu if the `appVersion` of the v3 chart does not match the installed v2 dogu version (without the dogu revision `-N`)
 - [#428] Migrate the status of dogu CRs on migration from dogu API version v2 to v3
