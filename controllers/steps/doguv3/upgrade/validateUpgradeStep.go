@@ -125,7 +125,7 @@ func (s *ValidateUpgradeStep) refuse(ctx context.Context, doguResource *v3beta1.
 		logging.Info(ctx, result.Message, "dogu", doguResource.Name)
 	}
 
-	return stepsv3.Abort(reason, result.Message)
+	return stepsv3.Abort(v3beta1.ReasonUpgradeFailed, result.Message)
 }
 
 // accept marks the upgrade as valid and continues the reconciliation.

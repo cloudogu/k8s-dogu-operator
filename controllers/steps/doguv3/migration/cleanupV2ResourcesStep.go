@@ -75,7 +75,7 @@ func (s *CleanupV2ResourcesStep) updateReadyCondition(ctx context.Context, dogu 
 	}) {
 		err := s.client.Status().Update(ctx, dogu)
 		if err != nil {
-			return stepsv3.RequeueWithError(err, "failed to update dogu status")
+			return stepsv3.RequeueWithError(fmt.Errorf("failed to update dogu status: %w", err), v3beta1.ReasonMigrationPending)
 		}
 	}
 	return stepsv3.Continue()

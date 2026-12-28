@@ -9,9 +9,11 @@ import (
 	"strings"
 
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/flux"
-	helmChart "helm.sh/helm/v3/pkg/chart"
-	"helm.sh/helm/v3/pkg/chartutil"
-	"helm.sh/helm/v3/pkg/engine"
+	chartcommon "helm.sh/helm/v4/pkg/chart/common"
+	chartutil "helm.sh/helm/v4/pkg/chart/common/util"
+	helmChart "helm.sh/helm/v4/pkg/chart/v2"
+	chartv2util "helm.sh/helm/v4/pkg/chart/v2/util"
+	"helm.sh/helm/v4/pkg/engine"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/yaml"
 	"k8s.io/client-go/rest"
@@ -30,7 +32,7 @@ type ReleaseRef struct {
 type chart struct {
 	raw  *helmChart.Chart
 	ref  ReleaseRef
-	caps *chartutil.Capabilities
+	caps *chartcommon.Capabilities
 }
 
 // processDependencies applies Helm's dependency resolution to the chart in place: it evaluates
@@ -39,7 +41,7 @@ type chart struct {
 // is actually applied. It mutates the chart (and the values map), so callers must operate on a chart
 // that is not shared — the Service parses a fresh chart per use.
 func (c *chart) processDependencies(values map[string]any) error {
-	if err := chartutil.ProcessDependenciesWithMerge(c.raw, values); err != nil {
+	if err := chartv2util.ProcessDependencies(c.raw, values); err != nil {
 		return fmt.Errorf("failed to process chart dependencies: %w", err)
 	}
 
@@ -51,7 +53,7 @@ func (c *chart) render(values map[string]any, restConfig *rest.Config, op flux.R
 		return nil, fmt.Errorf("failed to process dependencies: %w", err)
 	}
 
-	releaseOptions := chartutil.ReleaseOptions{
+	releaseOptions := chartcommon.ReleaseOptions{
 		Name:      c.ref.Name,
 		Namespace: c.ref.Namespace,
 		IsInstall: op.IsInstall,

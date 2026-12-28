@@ -69,6 +69,7 @@ func TestNewDoguInstallOrChangeUseCase(t *testing.T) {
 	exportModeStep := &install.ExportModeStep{}
 	updatePendingStep := &install.UpdatePendingStep{}
 	volumeStatusStep := &install.VolumeStatusStep{}
+	descriptorStep := &install.DescriptorStep{}
 
 	got := NewDoguInstallOrChangeUseCase(
 		finalizerStep,
@@ -85,6 +86,7 @@ func TestNewDoguInstallOrChangeUseCase(t *testing.T) {
 		updatePendingStep,
 		exportModeStep,
 		volumeStatusStep,
+		descriptorStep,
 		clientMock,
 		recorderMock,
 	)
@@ -105,6 +107,7 @@ func TestNewDoguInstallOrChangeUseCase(t *testing.T) {
 		"*install.HelmReleaseStatusStep",
 		"*install.UpdatePendingStep",
 		"*install.VolumeStatusStep",
+		"*install.DescriptorStep",
 	}
 
 	assert.NotNil(t, got)
@@ -127,6 +130,7 @@ func TestNewDoguMigrationUseCase(t *testing.T) {
 		&install.EnsureOCIRepositoryStep{},
 		&install.WaitForOCIRepositoryReadyStep{},
 		&install.ValidateChartStep{},
+		&migration.MigrationVersionStep{},
 		&migration.MigrationSecretStep{},
 		&migration.MigrateDoguPVCStep{},
 		&migration.CleanupV2ResourcesStep{},
@@ -144,6 +148,7 @@ func TestNewDoguMigrationUseCase(t *testing.T) {
 		"*install.EnsureOCIRepositoryStep",
 		"*install.WaitForOCIRepositoryReadyStep",
 		"*install.ValidateChartStep",
+		"*migration.MigrationVersionStep",
 		"*migration.MigrationSecretStep",
 		"*migration.MigrateDoguPVCStep",
 		"*migration.CleanupV2ResourcesStep",
@@ -329,14 +334,14 @@ func TestDoguUseCase_HandleUntilApplied(t *testing.T) {
 		{
 			name: "should set ready condition false and send event when a step aborts",
 			setup: func(t *testing.T) (K8sClient, EventRecorder, *v3beta1.Dogu, []Step) {
-				abortResult := doguv3.Abort(v3beta1.ReasonDownloadFailed, "chart not found")
+				abortResult := doguv3.Abort(v3beta1.ReasonInstalling, "chart not found")
 				doguResource := testDoguResource.DeepCopy()
 				stepMock1 := NewMockStep(t)
 				stepMock2 := NewMockStep(t)
 				stepMock1.EXPECT().Run(mock.Anything, doguResource).Return(abortResult)
 
 				eventRecorderMock := NewMockEventRecorder(t)
-				eventRecorderMock.EXPECT().Event(doguResource, v1.EventTypeWarning, v3beta1.ReasonDownloadFailed, "chart not found")
+				eventRecorderMock.EXPECT().Event(doguResource, v1.EventTypeWarning, v3beta1.ReasonInstalling, "chart not found")
 
 				clientMock := fake.NewClientBuilder().WithScheme(testScheme).WithObjects(doguResource).WithStatusSubresource(&v3beta1.Dogu{}).Build()
 
@@ -349,7 +354,7 @@ func TestDoguUseCase_HandleUntilApplied(t *testing.T) {
 				assert.Len(t, conditions, 1)
 				assert.Equal(t, v3beta1.ConditionReady, conditions[0].Type)
 				assert.Equal(t, metav1.ConditionFalse, conditions[0].Status)
-				assert.Equal(t, v3beta1.ReasonDownloadFailed, conditions[0].Reason)
+				assert.Equal(t, v3beta1.ReasonInstalling, conditions[0].Reason)
 				assert.Equal(t, "chart not found", conditions[0].Message)
 			},
 		},
@@ -406,7 +411,7 @@ func TestDoguUseCase_HandleUntilApplied(t *testing.T) {
 		{
 			name: "should requeue without error when persisting the not-ready status conflicts",
 			setup: func(t *testing.T) (K8sClient, EventRecorder, *v3beta1.Dogu, []Step) {
-				abortResult := doguv3.Abort(v3beta1.ReasonDownloadFailed, "chart not found")
+				abortResult := doguv3.Abort(v3beta1.ReasonInstalling, "chart not found")
 				doguResource := testDoguResource.DeepCopy()
 				stepMock1 := NewMockStep(t)
 				stepMock2 := NewMockStep(t)

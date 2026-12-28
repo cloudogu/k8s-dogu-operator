@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/cloudogu/k8s-dogu-lib/v3/api/v3beta1"
 	"github.com/fluxcd/pkg/apis/meta"
@@ -17,7 +18,8 @@ import (
 	digest "github.com/opencontainers/go-digest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"helm.sh/helm/v3/pkg/chart/loader"
+	chartarchive "helm.sh/helm/v4/pkg/chart/loader/archive"
+	"helm.sh/helm/v4/pkg/chart/v2/loader"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -81,6 +83,60 @@ func TestChartProviderArtifactDigestRejectsUnavailableRepository(t *testing.T) {
 
 	assert.Empty(t, actual)
 	require.Error(t, err)
+}
+
+func TestChartProviderArtifactSource(t *testing.T) {
+	const chartURL = "oci://registry.cloudogu.com/official/dogu/v3/charts/postgresql"
+	archive := createTestChartArchive(t)
+	noDownload := roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, assert.AnError
+	})
+
+	t.Run("returns the chart URL and the creation time of the artifact", func(t *testing.T) {
+		repository := readyRepository(archive)
+		repository.Spec.URL = chartURL
+		repository.Status.Artifact.Metadata = map[string]string{"org.opencontainers.image.created": "2026-05-06T09:57:04.927Z"}
+		provider := newTestProvider(t, repository, noDownload)
+
+		actual, err := provider.ArtifactSource(context.Background(), testDoguResource())
+
+		require.NoError(t, err)
+		assert.Equal(t, chartURL, actual.ChartURL)
+		assert.Equal(t, time.Date(2026, 5, 6, 9, 57, 4, 927000000, time.UTC), actual.PublishedAt.UTC())
+	})
+
+	t.Run("returns zero creation time when the annotation is missing", func(t *testing.T) {
+		repository := readyRepository(archive)
+		repository.Spec.URL = chartURL
+		provider := newTestProvider(t, repository, noDownload)
+
+		actual, err := provider.ArtifactSource(context.Background(), testDoguResource())
+
+		require.NoError(t, err)
+		assert.Equal(t, chartURL, actual.ChartURL)
+		assert.True(t, actual.PublishedAt.IsZero())
+	})
+
+	t.Run("returns zero creation time when the annotation is not a timestamp", func(t *testing.T) {
+		repository := readyRepository(archive)
+		repository.Spec.URL = chartURL
+		repository.Status.Artifact.Metadata = map[string]string{"org.opencontainers.image.created": "yesterday"}
+		provider := newTestProvider(t, repository, noDownload)
+
+		actual, err := provider.ArtifactSource(context.Background(), testDoguResource())
+
+		require.NoError(t, err)
+		assert.True(t, actual.PublishedAt.IsZero())
+	})
+
+	t.Run("rejects an unavailable repository", func(t *testing.T) {
+		provider := newTestProvider(t, nil, noDownload)
+
+		_, err := provider.ArtifactSource(context.Background(), testDoguResource())
+
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "failed to get repository")
+	})
 }
 
 func TestChartProviderRejectsUnavailableRepositoriesBeforeDownloading(t *testing.T) {
@@ -245,9 +301,15 @@ func TestChartProviderReturnsTransportAndReadErrors(t *testing.T) {
 }
 
 func TestChartProviderUsesHelmArchiveSizeLimit(t *testing.T) {
+	// Helm v4 only limits the decompressed size of the whole chart (100 MiB by default). Lower it, so the
+	// test does not need a huge archive; the compressed artifact still fits the download limit.
+	// Overrides a package global, so this test must not run in parallel.
+	originalLimit := chartarchive.MaxDecompressedChartSize
+	chartarchive.MaxDecompressedChartSize = 1024 * 1024
+	t.Cleanup(func() { chartarchive.MaxDecompressedChartSize = originalLimit })
 	archive := createChartArchive(t, map[string][]byte{
 		"test-chart/Chart.yaml": []byte("apiVersion: v2\nname: test-chart\nversion: 1.0.0\n"),
-		"test-chart/large":      bytes.Repeat([]byte("x"), 5*1024*1024+1),
+		"test-chart/large":      bytes.Repeat([]byte("x"), 1024*1024+1),
 	})
 	provider := newTestProvider(t, readyRepository(archive), responseTransport(http.StatusOK, archive))
 
@@ -255,7 +317,7 @@ func TestChartProviderUsesHelmArchiveSizeLimit(t *testing.T) {
 
 	assert.Nil(t, actual)
 	require.True(t, isInvalidChartArtifactError(err))
-	assert.ErrorContains(t, err, "larger than the maximum file size")
+	assert.ErrorContains(t, err, "decompressed chart is larger than the maximum size")
 }
 
 func TestChartProviderRejectsArtifactLargerThanDeclaredSize(t *testing.T) {

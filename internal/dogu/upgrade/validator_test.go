@@ -39,7 +39,7 @@ func deployed(version string) *fluxhelm.HelmRelease {
 func TestValidator_Validate(t *testing.T) {
 	t.Run("upgrade allowed by the descriptor of the target version is valid", func(t *testing.T) {
 		registry := NewMockDoguRegistryReader(t)
-		registry.EXPECT().Get(context.Background(), targetIdentifier).Return(&doguv3.Dogu{Upgrades: adrDescriptor}, nil)
+		registry.EXPECT().Get(context.Background(), targetIdentifier).Return(&doguv3.Descriptor{Upgrades: adrDescriptor}, nil)
 
 		result, err := validator(t, registry, deployed("1.8.0")).Validate(context.Background(), testDogu("2.0.0"), false)
 
@@ -132,7 +132,7 @@ func TestValidator_Validate(t *testing.T) {
 
 	t.Run("upgrade of a dogu without descriptor is valid", func(t *testing.T) {
 		registry := NewMockDoguRegistryReader(t)
-		registry.EXPECT().Get(context.Background(), targetIdentifier).Return(&doguv3.Dogu{}, nil)
+		registry.EXPECT().Get(context.Background(), targetIdentifier).Return(&doguv3.Descriptor{}, nil)
 
 		result, err := validator(t, registry, deployed("0.1.0")).Validate(context.Background(), testDogu("2.0.0"), false)
 
@@ -142,7 +142,7 @@ func TestValidator_Validate(t *testing.T) {
 
 	t.Run("simple upgrade no mandatory upgrade is due for is valid", func(t *testing.T) {
 		registry := NewMockDoguRegistryReader(t)
-		registry.EXPECT().Get(context.Background(), targetIdentifier).Return(&doguv3.Dogu{Upgrades: adrDescriptor}, nil)
+		registry.EXPECT().Get(context.Background(), targetIdentifier).Return(&doguv3.Descriptor{Upgrades: adrDescriptor}, nil)
 
 		result, err := validator(t, registry, deployed("0.9.0")).Validate(context.Background(), testDogu("2.0.0"), false)
 
@@ -153,7 +153,7 @@ func TestValidator_Validate(t *testing.T) {
 
 	t.Run("upgrade skipping a mandatory upgrade names the version to upgrade to first", func(t *testing.T) {
 		registry := NewMockDoguRegistryReader(t)
-		registry.EXPECT().Get(context.Background(), targetIdentifier).Return(&doguv3.Dogu{Upgrades: adrDescriptor}, nil)
+		registry.EXPECT().Get(context.Background(), targetIdentifier).Return(&doguv3.Descriptor{Upgrades: adrDescriptor}, nil)
 
 		result, err := validator(t, registry, deployed("1.5.0")).Validate(context.Background(), testDogu("2.0.0"), false)
 
@@ -175,7 +175,7 @@ func TestValidator_Validate(t *testing.T) {
 		for _, tt := range refusedByDescriptorTests {
 			t.Run("upgrade "+tt.name+" is refused", func(t *testing.T) {
 				registry := NewMockDoguRegistryReader(t)
-				registry.EXPECT().Get(context.Background(), targetIdentifier).Return(&doguv3.Dogu{Upgrades: tt.upgrades}, nil)
+				registry.EXPECT().Get(context.Background(), targetIdentifier).Return(&doguv3.Descriptor{Upgrades: tt.upgrades}, nil)
 
 				result, err := validator(t, registry, deployed(tt.installed)).Validate(context.Background(), testDogu("2.0.0"), false)
 
@@ -248,7 +248,7 @@ func TestValidator_Validate(t *testing.T) {
 		dogu := stoppedDogu("2.0.0")
 		change := Change{Kind: Upgrade, Installed: "1.8.0", Target: "2.0.0"}
 		registry := NewMockDoguRegistryReader(t)
-		registry.EXPECT().Get(context.Background(), targetIdentifier).Return(&doguv3.Dogu{Upgrades: adrDescriptor}, nil)
+		registry.EXPECT().Get(context.Background(), targetIdentifier).Return(&doguv3.Descriptor{Upgrades: adrDescriptor}, nil)
 
 		result, err := NewValidator(detectorReturning(t, dogu, change), registry).Validate(context.Background(), dogu, false)
 

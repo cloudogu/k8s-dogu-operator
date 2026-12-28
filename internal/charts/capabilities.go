@@ -6,7 +6,7 @@ import (
 	"path"
 	"time"
 
-	"helm.sh/helm/v3/pkg/chartutil"
+	chartcommon "helm.sh/helm/v4/pkg/chart/common"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/kubernetes"
 )
@@ -23,7 +23,7 @@ func NewHTTPClient() *http.Client {
 
 // NewCapabilities discovers the cluster's Helm capabilities (Kubernetes version and available API
 // versions) once at startup, so local chart renders gate API versions the same way Flux will.
-func NewCapabilities(clientSet kubernetes.Interface) (*chartutil.Capabilities, error) {
+func NewCapabilities(clientSet kubernetes.Interface) (*chartcommon.Capabilities, error) {
 	discoveryClient := clientSet.Discovery()
 
 	kubeVersion, err := discoveryClient.ServerVersion()
@@ -36,33 +36,33 @@ func NewCapabilities(clientSet kubernetes.Interface) (*chartutil.Capabilities, e
 		return nil, fmt.Errorf("failed to discover kubernetes api versions: %w", err)
 	}
 
-	return &chartutil.Capabilities{
+	return &chartcommon.Capabilities{
 		APIVersions: apiVersions,
-		KubeVersion: chartutil.KubeVersion{
+		KubeVersion: chartcommon.KubeVersion{
 			Version: kubeVersion.GitVersion,
 			Major:   kubeVersion.Major,
 			Minor:   kubeVersion.Minor,
 		},
-		HelmVersion: chartutil.DefaultCapabilities.HelmVersion,
+		HelmVersion: chartcommon.DefaultCapabilities.HelmVersion,
 	}, nil
 }
 
 // discoverVersionSet builds the set of available API versions from the cluster's discovery data.
 //
 // This is a faithful copy of Helm's action.GetVersionSet. We do NOT import
-// helm.sh/helm/v3/pkg/action because that package bundles Helm's full install/upgrade/release-storage
+// helm.sh/helm/v4/pkg/action because that package bundles Helm's full install/upgrade/release-storage
 // and registry machinery, so importing it to call this one function increases the surface of potential CVEs
 // (kubectl, cli-runtime, kustomize, oras, and even SQL release-storage backends such as lib/pq).
 // If Helm's discovery behavior ever changes, re-sync this function with action.GetVersionSet.
-func discoverVersionSet(client discovery.ServerResourcesInterface) (chartutil.VersionSet, error) {
+func discoverVersionSet(client discovery.ServerResourcesInterface) (chartcommon.VersionSet, error) {
 	groups, resources, err := client.ServerGroupsAndResources()
 	if err != nil && !discovery.IsGroupDiscoveryFailedError(err) {
-		return chartutil.DefaultVersionSet, fmt.Errorf("could not get apiVersions from Kubernetes: %w", err)
+		return chartcommon.DefaultVersionSet, fmt.Errorf("could not get apiVersions from Kubernetes: %w", err)
 	}
 
 	// If no API versions are discovered, fall back to the default version set.
 	if len(groups) == 0 && len(resources) == 0 {
-		return chartutil.DefaultVersionSet, nil
+		return chartcommon.DefaultVersionSet, nil
 	}
 
 	versionMap := make(map[string]struct{})

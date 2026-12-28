@@ -79,6 +79,7 @@ func NewDoguV3UseCases(
 	exportModeStep := install.NewExportModeStep(k8sClient, recorder)
 	updatePendingStep := install.NewUpdatePendingStep(k8sClient)
 	volumeStatusStep := install.NewVolumeStatusStep(renderer, workloads.NewDiscovery(k8sClient), k8sClient, recorder)
+	descriptorStep := install.NewDescriptorStep(chartService, k8sClient)
 
 	unsuspendStep := deletion.NewUnsuspendHelmReleaseStep(k8sClient, recorder)
 	deleteHelmReleaseStep := deletion.NewDeleteHelmReleaseStep(k8sClient, recorder)
@@ -88,6 +89,7 @@ func NewDoguV3UseCases(
 	detector := dogumigration.NewDetector(k8sClient)
 	resourceFinder := dogumigration.NewV2ResourceFinder(k8sClient)
 	migrationPreconditionsStep := migration.NewMigrationPreconditionsStep(detector, recorder)
+	migrationVersionStep := migration.NewMigrationVersionStep(detector, chartService, recorder)
 	migrationSecretStep := migration.NewMigrationSecretStep(k8sClient, recorder)
 	cleanupV2ResourcesStep := migration.NewCleanupV2ResourcesStep(k8sClient, resourceFinder, recorder)
 	migrateDoguPVCStep := migration.NewMigrateDoguPVCStep(k8sClient, recorder)
@@ -101,8 +103,8 @@ func NewDoguV3UseCases(
 	upgradeValidator := doguupgrade.NewValidator(upgradeDetector, registryReader)
 	validateUpgradeStep := upgrade.NewValidateUpgradeStep(upgradeValidator, k8sClient, recorder, operatorConfig.DoguV3DevChartsEnabled)
 
-	installUseCase := NewDoguInstallOrChangeUseCase(finalizerStep, validateUpgradeStep, upgradeSuspendStep, ociStep, waitStep, validateStep, suspendStep, scaleDownForUpgradeStep, requestVolumeResizeStep, helmReleaseStep, helmReleaseStatusStep, updatePendingStep, exportModeStep, volumeStatusStep, k8sClient, recorder)
-	migrationUseCase := NewDoguMigrationUseCase(finalizerStep, migrationPreconditionsStep, ociStep, waitStep, validateStep, migrationSecretStep, migrateDoguPVCStep, cleanupV2ResourcesStep, prepareMigrationJobsStep, migrationHelmReleaseStep, migrationJobStep, migrationCleanupStep, k8sClient, recorder)
+	installUseCase := NewDoguInstallOrChangeUseCase(finalizerStep, validateUpgradeStep, upgradeSuspendStep, ociStep, waitStep, validateStep, suspendStep, scaleDownForUpgradeStep, requestVolumeResizeStep, helmReleaseStep, helmReleaseStatusStep, updatePendingStep, exportModeStep, volumeStatusStep, descriptorStep, k8sClient, recorder)
+	migrationUseCase := NewDoguMigrationUseCase(finalizerStep, migrationPreconditionsStep, ociStep, waitStep, validateStep, migrationVersionStep, migrationSecretStep, migrateDoguPVCStep, cleanupV2ResourcesStep, prepareMigrationJobsStep, migrationHelmReleaseStep, migrationJobStep, migrationCleanupStep, k8sClient, recorder)
 	deleteUseCase := NewDoguDeleteUseCase(unsuspendStep, deleteHelmReleaseStep, deleteOCIRepositoryStep, removeFinalizerStep, k8sClient, recorder)
 
 	changeHandler := NewDoguChangeHandler(detector, installUseCase, migrationUseCase)

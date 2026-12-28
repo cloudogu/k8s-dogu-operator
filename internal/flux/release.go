@@ -7,9 +7,9 @@ import (
 	"fmt"
 
 	helmflux "github.com/fluxcd/helm-controller/api/v2"
-	sdk "helm.sh/helm/v3/pkg/release"
-	"helm.sh/helm/v3/pkg/storage"
-	"helm.sh/helm/v3/pkg/storage/driver"
+	sdk "helm.sh/helm/v4/pkg/release/v1"
+	"helm.sh/helm/v4/pkg/storage"
+	"helm.sh/helm/v4/pkg/storage/driver"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/kubernetes"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -53,7 +53,13 @@ func (r *HelmReleaseReader) StoredRelease(hr *helmflux.HelmRelease) (*sdk.Releas
 	if err != nil {
 		return nil, fmt.Errorf("failed to read stored Helm release %s/%s revision %d: %w", hr.GetStorageNamespace(), latest.Name, latest.Version, err)
 	}
-	return stored, nil
+
+	// Helm v4 storage returns the Releaser interface; the secrets driver always decodes release format v1.
+	release, ok := stored.(*sdk.Release)
+	if !ok {
+		return nil, fmt.Errorf("unexpected type %T of stored Helm release %s/%s revision %d", stored, hr.GetStorageNamespace(), latest.Name, latest.Version)
+	}
+	return release, nil
 }
 
 // ResolveOperation derives the pending release operation for the dogu's chart from its HelmRelease:

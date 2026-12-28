@@ -11,7 +11,9 @@ import (
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/upgrade"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/values"
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/dogu/workloads"
+	flux2 "github.com/cloudogu/k8s-dogu-operator/v3/internal/flux"
 	flux "github.com/fluxcd/helm-controller/api/v2"
+	sdk "helm.sh/helm/v4/pkg/release/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -20,12 +22,17 @@ import (
 )
 
 type DoguRegistryReader interface {
-	Get(ctx context.Context, doguIdentifier doguv3.Identifier) (*doguv3.Dogu, error)
+	Get(ctx context.Context, doguIdentifier doguv3.Identifier) (*doguv3.Descriptor, error)
 }
 
 type chartService interface {
 	ValidateValues(ctx context.Context, doguResource *v3beta1.Dogu, values map[string]any) error
 	Render(ctx context.Context, doguResource *v3beta1.Dogu, values map[string]any) ([]*unstructured.Unstructured, error)
+}
+
+// descriptorSource derives the descriptor of the dogu version whose chart is currently in use.
+type descriptorSource interface {
+	Descriptor(ctx context.Context, doguResource *v3beta1.Dogu) (*doguv3.Descriptor, error)
 }
 
 // valuesResolver determines the values a dogu gets.
@@ -82,8 +89,19 @@ type UpgradeScaleSelectors interface {
 	ScaleSelectors(ctx context.Context, dogu *v3beta1.Dogu) ([]labels.Selector, error)
 }
 
+type releaseReader interface {
+	StoredRelease(hr *flux.HelmRelease) (*sdk.Release, error)
+	ResolveOperation(ctx context.Context, name, namespace string) (flux2.ReleaseOperation, error)
+	Suspended(ctx context.Context, name, namespace string) (bool, error)
+}
+
 type K8sClient interface {
 	client.Client
+}
+
+// SubResourceWriter writes a subresource like the status of a resource.
+type SubResourceWriter interface {
+	client.SubResourceWriter
 }
 
 type EventRecorder interface {

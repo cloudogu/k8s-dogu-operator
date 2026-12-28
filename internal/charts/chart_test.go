@@ -6,8 +6,8 @@ import (
 	"github.com/cloudogu/k8s-dogu-operator/v3/internal/flux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"helm.sh/helm/v3/pkg/chart/loader"
-	"helm.sh/helm/v3/pkg/chartutil"
+	chartcommon "helm.sh/helm/v4/pkg/chart/common"
+	"helm.sh/helm/v4/pkg/chart/v2/loader"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -21,7 +21,7 @@ func loadTestChart(t *testing.T) *chart {
 	return &chart{
 		raw:  raw,
 		ref:  ReleaseRef{Name: "cas", Namespace: "ecosystem"},
-		caps: chartutil.DefaultCapabilities,
+		caps: chartcommon.DefaultCapabilities,
 	}
 }
 
@@ -36,7 +36,7 @@ func Test_chart_render_setsReleaseOperation(t *testing.T) {
 		t.Helper()
 		raw, err := loader.LoadDir("testdata/releasechart")
 		require.NoError(t, err)
-		return &chart{raw: raw, ref: ReleaseRef{Name: "cas", Namespace: "ecosystem"}, caps: chartutil.DefaultCapabilities}
+		return &chart{raw: raw, ref: ReleaseRef{Name: "cas", Namespace: "ecosystem"}, caps: chartcommon.DefaultCapabilities}
 	}
 
 	releaseInfo := func(t *testing.T, objs []*unstructured.Unstructured) map[string]string {
@@ -158,7 +158,7 @@ func loadDepChart(t *testing.T) *chart {
 	return &chart{
 		raw:  raw,
 		ref:  ReleaseRef{Name: "cas", Namespace: "ecosystem"},
-		caps: chartutil.DefaultCapabilities,
+		caps: chartcommon.DefaultCapabilities,
 	}
 }
 

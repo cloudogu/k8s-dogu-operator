@@ -6,9 +6,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	chartLoader "helm.sh/helm/v3/pkg/chart/loader"
-	"helm.sh/helm/v3/pkg/chartutil"
-	"helm.sh/helm/v3/pkg/engine"
+	chartcommon "helm.sh/helm/v4/pkg/chart/common"
+	chartutil "helm.sh/helm/v4/pkg/chart/common/util"
+	chartLoader "helm.sh/helm/v4/pkg/chart/v2/loader"
+	"helm.sh/helm/v4/pkg/engine"
 )
 
 const upgradeTestDoguDir = "../../testdata/upgrade-testdogu/"
@@ -21,7 +22,7 @@ func renderUpgradeTestDogu(t *testing.T, version string, values map[string]any) 
 	merged, err := chartutil.CoalesceValues(chart, values)
 	require.NoError(t, err)
 	require.NoError(t, chartutil.ValidateAgainstSchema(chart, merged), "the values satisfy the strict schema of the chart")
-	renderValues, err := chartutil.ToRenderValues(chart, values, chartutil.ReleaseOptions{Name: "upgrade-testdogu", Namespace: "ecosystem", IsUpgrade: true}, chartutil.DefaultCapabilities)
+	renderValues, err := chartutil.ToRenderValues(chart, values, chartcommon.ReleaseOptions{Name: "upgrade-testdogu", Namespace: "ecosystem", IsUpgrade: true}, chartcommon.DefaultCapabilities)
 	require.NoError(t, err)
 	rendered, err := engine.Render(chart, renderValues)
 	require.NoError(t, err)

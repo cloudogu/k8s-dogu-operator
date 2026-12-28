@@ -13,7 +13,8 @@ import (
 	stepsv3 "github.com/cloudogu/k8s-dogu-operator/v3/controllers/steps/doguv3"
 	helmflux "github.com/fluxcd/helm-controller/api/v2"
 	fluxmeta "github.com/fluxcd/pkg/apis/meta"
-	sdk "helm.sh/helm/v3/pkg/release"
+	releasecommon "helm.sh/helm/v4/pkg/release/common"
+	sdk "helm.sh/helm/v4/pkg/release/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -113,7 +114,7 @@ func pendingReleaseChange(actual, desired *helmflux.HelmRelease, stored *sdk.Rel
 	if !valuesEqual {
 		return changed, nil
 	}
-	if latest.Status != string(sdk.StatusDeployed) || stored.Info == nil || stored.Info.Status != sdk.StatusDeployed {
+	if latest.Status != string(releasecommon.StatusDeployed) || stored.Info == nil || stored.Info.Status != releasecommon.StatusDeployed {
 		return unknown, nil
 	}
 	if !meta.IsStatusConditionTrue(actual.Status.Conditions, helmflux.ReleasedCondition) {

@@ -51,5 +51,5 @@ Ist der Dev-Modus aus, ignoriert der Operator die Annotations, nutzt die Dogu-Re
 Annotation `k8s.cloudogu.com/dev-chart-url` entfernen und `spec.version` auf eine Version aus der Dogu-Registry setzen.
 Beim nächsten Reconcile nutzt der Operator wieder die Dogu-Registry.
 
-Der Operator reagiert nur auf Änderungen an der Spec der Dogu-CR.
-Eine Änderung nur an den Annotations wirkt deshalb erst, wenn sich auch `spec.version` ändert.
+Neben Änderungen an der Spec reagiert der Operator auch auf Änderungen der Annotations `k8s.cloudogu.com/dev-chart-url` und `k8s.cloudogu.com/dev-chart-insecure`.
+Das Setzen, Ändern oder Entfernen einer davon startet sofort ein Reconcile des Dogus, auch wenn `spec.version` gleich bleibt.
