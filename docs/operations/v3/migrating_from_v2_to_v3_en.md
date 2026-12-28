@@ -61,7 +61,7 @@ Example: the v2 dogu `2.4.48-3` can only be migrated to a chart with `appVersion
 The version of the chart itself (`spec.version`) is independent of it.
 
 If the versions do not match, the operator aborts the migration with `MigrationFailed` before changing the v2 dogu.
-Then either upgrade the v2 dogu to a version for which a v3 chart exists, or set `spec.version` to a matching chart.
+Then either set `spec.version` to a matching chart or [upgrade the v2 dogu](#upgrading-the-v2-dogu-before-the-migration).
 
 If there is no v3 chart with the exact application version, a different `appVersion` can be accepted explicitly with the annotation `k8s.cloudogu.com/migration-accepted-app-version`.
 Its value must be exactly the `appVersion` of the target chart:
@@ -78,6 +78,17 @@ Setting the annotation resumes a migration that is blocked because of the versio
 
 If the chart of `spec.version` has a different `appVersion` than the annotation, the migration is still blocked.
 The annotation has no effect after the migration and can be removed.
+
+#### Upgrading the v2 dogu before the migration
+
+A blocked dogu can be set back to `v2` for an upgrade as long as neither the secret nor the claim `<dogu>-migration` exists:
+
+```bash
+kubectl -n ecosystem patch dogus.v3beta1.k8s.cloudogu.com nexus --type=merge \
+  -p '{"spec":{"doguApiVersion":"v2","version":"<v2-version>"}}'
+```
+
+Once `status.installedVersion` contains the new version and `status.status` is `installed` again, [start the migration again](#starting-the-migration).
 
 ### Version compatibility
 
@@ -270,7 +281,8 @@ Hints at the cause can be found in these places, in the order of the migration:
 - Do not delete the secret or the claim `<dogu>-migration`.
   Until the migration is complete, the claim holds the only copy of the data.
   Without these resources, the operator no longer detects the migration and installs the dogu without data.
-- Do not set `spec.doguApiVersion` back to `v2`.
+- Do not set `spec.doguApiVersion` back to `v2` once the secret or the claim `<dogu>-migration` exists.
+  Before that, it is possible, see [Upgrading the v2 dogu before the migration](#upgrading-the-v2-dogu-before-the-migration).
 
 ## After the migration
 

@@ -61,7 +61,7 @@ Beispiel: Das v2-Dogu `2.4.48-3` lässt sich nur auf ein Chart mit `appVersion: 
 Die Version des Charts selbst (`spec.version`) ist davon unabhängig.
 
 Passen die Versionen nicht, bricht der Operator die Migration mit `MigrationFailed` ab, bevor er das v2-Dogu verändert.
-Dann entweder das v2-Dogu auf eine Version aktualisieren, für die es ein v3-Chart gibt, oder `spec.version` auf ein passendes Chart setzen.
+Dann entweder `spec.version` auf ein passendes Chart setzen oder das [v2-Dogu aktualisieren](#v2-dogu-vor-der-migration-aktualisieren).
 
 Gibt es kein v3-Chart mit genau dieser Anwendungsversion, lässt sich eine abweichende `appVersion` mit der Annotation `k8s.cloudogu.com/migration-accepted-app-version` ausdrücklich akzeptieren.
 Ihr Wert muss genau der `appVersion` des Ziel-Charts entsprechen:
@@ -78,6 +78,17 @@ Das Setzen der Annotation setzt eine wegen der Version blockierte Migration fort
 
 Hat das Chart von `spec.version` eine andere `appVersion` als die Annotation, ist die Migration weiterhin blockiert.
 Nach der Migration hat die Annotation keine Wirkung mehr und kann entfernt werden.
+
+#### v2-Dogu vor der Migration aktualisieren
+
+Ein blockiertes Dogu lässt sich für ein Update auf `v2` zurücksetzen, solange weder Secret noch Claim `<dogu>-migration` existieren:
+
+```bash
+kubectl -n ecosystem patch dogus.v3beta1.k8s.cloudogu.com nexus --type=merge \
+  -p '{"spec":{"doguApiVersion":"v2","version":"<v2-version>"}}'
+```
+
+Sobald `status.installedVersion` die neue Version enthält und `status.status` wieder `installed` ist, die [Migration erneut starten](#migration-starten).
 
 ### Versionskompatibilität
 
@@ -270,7 +281,8 @@ Hinweise auf die Ursache finden sich an diesen Stellen, in der Reihenfolge der M
 - Secret und Claim `<dogu>-migration` nicht löschen.
   Bis zum Abschluss der Migration enthält der Claim die einzige Kopie der Daten.
   Ohne diese Ressourcen erkennt der Operator die Migration nicht mehr und installiert das Dogu ohne Daten.
-- `spec.doguApiVersion` nicht auf `v2` zurücksetzen.
+- `spec.doguApiVersion` nicht auf `v2` zurücksetzen, sobald das Secret oder der Claim `<dogu>-migration` existiert.
+  Vorher ist das möglich, siehe [v2-Dogu vor der Migration aktualisieren](#v2-dogu-vor-der-migration-aktualisieren).
 
 ## Nach der Migration
 
